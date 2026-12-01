@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { registerBizimHesapCollectionRoutes } from "./bizimhesapCollectionRoutes";
 import { registerPartnerRoutes } from "./partnerRoutes";
+import { registerTrendyolRoutes } from "./trendyol/routes";
 import { legacyPartnerPayment } from "./partnerFinance";
 import { PartnerError } from "./partnerDomain";
 import { eligibleOrder } from "./partnerDomain";
@@ -663,6 +664,7 @@ export async function registerRoutes(
   };
 
   registerPartnerRoutes(app, requireAdmin);
+  registerTrendyolRoutes(app, requireAdmin);
 
   // Allowed upload types for security
   const ALLOWED_UPLOAD_TYPES = ['products', 'categories', 'hero', 'branding'];
@@ -2380,8 +2382,8 @@ export async function registerRoutes(
           if (item.variantId) {
             const variant = await storage.getProductVariant(item.variantId);
             if (variant) {
-              const newStock = Math.max(0, variant.stock - item.quantity);
-              await storage.updateProductVariant(item.variantId, { stock: newStock });
+              const adjusted = await storage.adjustProductVariantStock(item.variantId, -item.quantity);
+              const newStock = adjusted?.stock ?? variant.stock;
               
               await storage.createStockAdjustment({
                 variantId: item.variantId,
@@ -2692,8 +2694,8 @@ export async function registerRoutes(
           // Reduce stock for the variant
           if (variant && variant.id) {
             const currentVariant = await storage.getProductVariant(variant.id);
-            const newStock = Math.max(0, (currentVariant?.stock || 0) - cartItem.quantity);
-            await storage.updateProductVariant(variant.id, { stock: newStock });
+            const adjusted = await storage.adjustProductVariantStock(variant.id, -cartItem.quantity);
+            const newStock = adjusted?.stock ?? currentVariant?.stock ?? 0;
             
             // Log stock adjustment
             await storage.createStockAdjustment({
@@ -3830,8 +3832,8 @@ export async function registerRoutes(
         if (item.variantId) {
           const variant = await storage.getProductVariant(item.variantId);
           if (variant) {
-            const newStock = variant.stock + item.quantity;
-            await storage.updateProductVariant(variant.id, { stock: newStock });
+            const adjusted = await storage.adjustProductVariantStock(variant.id, item.quantity);
+            const newStock = adjusted?.stock ?? variant.stock;
             await storage.createStockAdjustment({
               variantId: variant.id,
               previousStock: variant.stock,
@@ -5344,8 +5346,8 @@ Sitemap: ${baseUrl}/sitemap.xml
             if (item.variantId) {
               const variant = await storage.getProductVariant(item.variantId);
               if (variant) {
-                const newStock = Math.max(0, variant.stock - item.quantity);
-                await storage.updateProductVariant(item.variantId, { stock: newStock } as any);
+                const adjusted = await storage.adjustProductVariantStock(item.variantId, -item.quantity);
+                const newStock = adjusted?.stock ?? variant.stock;
                 await db.insert(stockAdjustments).values({
                   variantId: item.variantId,
                   previousStock: variant.stock,

@@ -187,6 +187,7 @@ export interface IStorage {
   getProductVariant(id: string): Promise<ProductVariant | undefined>;
   createProductVariant(variant: InsertProductVariant): Promise<ProductVariant>;
   updateProductVariant(id: string, variant: Partial<InsertProductVariant>): Promise<ProductVariant | undefined>;
+  adjustProductVariantStock(id: string, delta: number): Promise<ProductVariant | undefined>;
   deleteProductVariant(id: string): Promise<void>;
 
   // Product Categories (multi-category support)
@@ -691,6 +692,14 @@ export class DbStorage implements IStorage {
 
   async deleteProductVariant(id: string): Promise<void> {
     await db.delete(productVariants).where(eq(productVariants.id, id));
+  }
+
+  async adjustProductVariantStock(id: string, delta: number): Promise<ProductVariant | undefined> {
+    if (!Number.isSafeInteger(delta)) throw new Error("Stok değişimi tam sayı olmalı");
+    const [updated] = await db.update(productVariants)
+      .set({stock:sql`GREATEST(0,${productVariants.stock}+${delta})`})
+      .where(eq(productVariants.id,id)).returning();
+    return updated;
   }
 
   // Product Categories (multi-category support)

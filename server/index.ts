@@ -6,6 +6,8 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import { runAutoCartCampaignMigration, runInvoiceTrackingMigration } from "./runMigrations";
 import { runPartnerMigration } from "./partnerMigration";
+import { runTrendyolMigration } from "./trendyol/migration";
+import { startTrendyolWorker } from "./trendyol/worker";
 
 const app = express();
 const httpServer = createServer(app);
@@ -20,6 +22,7 @@ declare module "http" {
   }
 }
 
+app.use("/api/marketplace/events", express.json({limit:"1mb"}));
 app.use(
   express.json({
     verify: (req, _res, buf) => {
@@ -56,7 +59,7 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse && !path.startsWith("/api/partner") && !path.startsWith("/api/admin/partner")) {
+    if (capturedJsonResponse && !path.startsWith("/api/partner") && !path.startsWith("/api/admin/partner") && !path.startsWith("/api/admin/trendyol") && !path.startsWith("/api/marketplace")) {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
 
@@ -71,7 +74,9 @@ app.use((req, res, next) => {
   await runAutoCartCampaignMigration();
   await runInvoiceTrackingMigration();
   await runPartnerMigration();
+  await runTrendyolMigration();
   await registerRoutes(httpServer, app);
+  await startTrendyolWorker();
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

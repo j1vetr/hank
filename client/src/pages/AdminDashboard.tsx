@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import { getCampaignPresentation } from '@shared/campaignDisplay';
 import OrdersPanel from './AdminOrdersPanel';
+import TrendyolPanel from '@/components/trendyol/TrendyolPanel';
 import VariantSkuCheckDialog from '@/components/admin/VariantSkuCheckDialog';
 import BulkVariantSkuCheckDialog from '@/components/admin/BulkVariantSkuCheckDialog';
 import BizimHesapCollectionSettings from '@/components/admin/BizimHesapCollectionSettings';
@@ -152,7 +153,7 @@ interface ProductVariant {
   stock: number;
 }
 
-type TabType = 'dashboard' | 'products' | 'categories' | 'orders' | 'users' | 'woocommerce' | 'analytics' | 'inventory' | 'marketing' | 'influencers' | 'dealers' | 'quotes' | 'settings' | 'database' | 'ai-descriptions' | 'ai-chatbot' | 'size-charts' | 'menu' | 'abandoned-carts';
+type TabType = 'dashboard' | 'products' | 'categories' | 'orders' | 'users' | 'woocommerce' | 'trendyol' | 'analytics' | 'inventory' | 'marketing' | 'influencers' | 'dealers' | 'quotes' | 'settings' | 'database' | 'ai-descriptions' | 'ai-chatbot' | 'size-charts' | 'menu' | 'abandoned-carts';
 
 interface Dealer {
   id: string;
@@ -227,7 +228,7 @@ export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab');
-    if (tab && ['dashboard', 'products', 'categories', 'orders', 'users', 'woocommerce', 'analytics', 'inventory', 'marketing', 'influencers', 'dealers', 'quotes', 'settings', 'database', 'abandoned-carts'].includes(tab)) {
+    if (tab && ['dashboard', 'products', 'categories', 'orders', 'users', 'woocommerce', 'trendyol', 'analytics', 'inventory', 'marketing', 'influencers', 'dealers', 'quotes', 'settings', 'database', 'abandoned-carts'].includes(tab)) {
       return tab as TabType;
     }
     return 'dashboard';
@@ -484,6 +485,7 @@ export default function AdminDashboard() {
       title: 'Sistem',
       items: [
         { id: 'woocommerce' as TabType, icon: Link2, label: 'WooCommerce' },
+        { id: 'trendyol' as TabType, icon: Globe, label: 'Trendyol' },
         { id: 'menu' as TabType, icon: Menu, label: 'Menü Yönetimi' },
         { id: 'settings' as TabType, icon: Settings, label: 'Ayarlar' },
         { id: 'database' as TabType, icon: Database, label: 'Veritabanı' },
@@ -1086,6 +1088,7 @@ export default function AdminDashboard() {
           {activeTab === 'woocommerce' && (
             <WooCommercePanel />
           )}
+          {activeTab === 'trendyol' && <TrendyolPanel />}
 
           {activeTab === 'analytics' && (
             <AnalyticsPanel />

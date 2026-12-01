@@ -42,3 +42,7 @@ waitForPort = 5000
 
 [agent]
 mockupState = "FULLSTACK"
+
+[postMerge]
+path = "script/post-merge-setup.sh"
+timeoutMs = 300000
