@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { ProductArchiveError } from "./productArchive";
 import { syncPartnerCommission } from "./partnerFinance";
 import { bizimHesapCollectionSettings, type BizimHesapCollectionSettings } from "@shared/schema";
 import type { CollectionSettingsInput } from "./bizimhesapCollection";
@@ -517,7 +518,7 @@ export class DbStorage implements IStorage {
 
   async updateProduct(id: string, product: Partial<InsertProduct>): Promise<Product | undefined> {
     // Remove fields that shouldn't be updated (auto-managed or sent as strings from frontend)
-    const { createdAt, updatedAt, id: productId, ...updateData } = product as any;
+    const { createdAt, updatedAt, id: productId, isArchived, ...updateData } = product as any;
     return db.transaction(async tx => {
       const [previous] = await tx.select().from(products)
         .where(eq(products.id, id)).for("update");
@@ -1327,7 +1328,7 @@ export class DbStorage implements IStorage {
       .select()
       .from(productVariants)
       .leftJoin(products, eq(productVariants.productId, products.id))
-      .where(lte(productVariants.stock, threshold))
+      .where(and(lte(productVariants.stock, threshold), eq(products.isArchived, false)))
       .orderBy(asc(productVariants.stock));
 
     return result.map(r => ({
@@ -1337,20 +1338,31 @@ export class DbStorage implements IStorage {
   }
 
   async bulkUpdateStock(updates: { variantId: string; stock: number; reason?: string; authorId?: string }[]): Promise<void> {
-    for (const update of updates) {
-      const variant = await this.getProductVariant(update.variantId);
-      if (variant) {
-        await db.insert(stockAdjustments).values({
-          variantId: update.variantId,
-          previousStock: variant.stock,
-          newStock: update.stock,
-          adjustmentType: 'manual',
-          reason: update.reason || 'Toplu stok güncellemesi',
+    await db.transaction(async tx => {
+      // Same parent-first lock order as archiving. A stale open inventory page
+      // cannot refill an archived product, or leave a misleading audit record.
+      const parents = await tx.execute(sql`
+        SELECT p.id, p.is_archived FROM products p
+        WHERE p.id IN (
+          SELECT product_id FROM product_variants
+          WHERE id IN (SELECT jsonb_array_elements_text(${JSON.stringify(updates.map(u => u.variantId))}::jsonb))
+        ) ORDER BY p.id FOR UPDATE
+      `);
+      for (const update of updates) {
+        const [variant] = await tx.select().from(productVariants)
+          .where(eq(productVariants.id, update.variantId)).for("update");
+        if (!variant) throw new ProductArchiveError("Varyant bulunamadı. Stok listesini yenileyin.", 404);
+        if (update.stock !== 0 && parents.rows.some(p => p.id === variant.productId && p.is_archived)) {
+          throw new ProductArchiveError("Arşivdeki ürüne stok eklenemez. Önce ürünü arşivden çıkarın.", 409);
+        }
+        await tx.insert(stockAdjustments).values({
+          variantId: variant.id, previousStock: variant.stock, newStock: update.stock,
+          adjustmentType: "manual", reason: update.reason || "Toplu stok güncellemesi",
           authorId: update.authorId,
         });
-        await db.update(productVariants).set({ stock: update.stock }).where(eq(productVariants.id, update.variantId));
+        await tx.update(productVariants).set({ stock: update.stock }).where(eq(productVariants.id, variant.id));
       }
-    }
+    });
   }
 
   async getStockAdjustments(variantId?: string): Promise<StockAdjustment[]> {

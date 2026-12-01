@@ -6,3 +6,4 @@
 - [Sunucuya taşınabilir paketler](package-portability.md) — Kendi sunucusunda npm install kullanılıyor. Kilit dosyasında Replit iç paket adresleri bırakılmaz.
 - [Trendyol kapsamı](trendyol-scope.md) — Ürün aktarımı ve kanala özel yüzde fiyat farkı isteniyor. Trendyol satışlarını HANK panelinde gösterme gereği yok.
 - [Eşitleme kuyruğu](trendyol-sync-safety.md) — Mikrosaniye kaybına karşı kayıpsız onay, kesinti sonrası kalıcı tekrar ve büyük katalogda adil tarama.
+- [Ürün arşivi kapsamı](product-archive-policy.md) — Arşiv stokları sıfırlar, mağaza görünürlüğünü korur. Admin ana listesi ve sayılı Arşiv sekmesi ayrıdır.

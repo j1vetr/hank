@@ -2,6 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { registerBizimHesapCollectionRoutes } from "./bizimhesapCollectionRoutes";
 import { registerPartnerRoutes } from "./partnerRoutes";
 import { registerTrendyolRoutes } from "./trendyol/routes";
+import { registerProductArchiveRoutes, ProductArchiveError } from "./productArchive";
 import { legacyPartnerPayment } from "./partnerFinance";
 import { PartnerError } from "./partnerDomain";
 import { eligibleOrder } from "./partnerDomain";
@@ -665,6 +666,7 @@ export async function registerRoutes(
 
   registerPartnerRoutes(app, requireAdmin);
   registerTrendyolRoutes(app, requireAdmin);
+  registerProductArchiveRoutes(app, requireAdmin);
 
   // Allowed upload types for security
   const ALLOWED_UPLOAD_TYPES = ['products', 'categories', 'hero', 'branding'];
@@ -3440,13 +3442,22 @@ export async function registerRoutes(
 
   app.post("/api/admin/inventory/bulk-update", requireAdmin, async (req, res) => {
     try {
-      const { updates } = req.body;
+      const { updates } = z.object({
+        updates: z.array(z.object({
+          variantId: z.string().min(1),
+          stock: z.number().int().min(0).max(2147483647),
+          reason: z.string().max(1000).optional(),
+        })).min(1).max(1000),
+      }).parse(req.body);
       await storage.bulkUpdateStock(updates.map((u: any) => ({
         ...u,
         authorId: (req as any).adminId,
       })));
+      cache.invalidatePattern("product");
       res.json({ success: true });
     } catch (error) {
+      if (error instanceof z.ZodError) return res.status(400).json({ error: "Geçerli bir ürün ve sıfır veya üzeri tam sayı stok girin." });
+      if (error instanceof ProductArchiveError) return res.status(error.status).json({ error: error.message });
       res.status(500).json({ error: "Failed to bulk update stock" });
     }
   });

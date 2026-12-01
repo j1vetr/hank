@@ -7,6 +7,7 @@ import OrdersPanel from './AdminOrdersPanel';
 import TrendyolPanel from '@/components/trendyol/TrendyolPanel';
 import VariantSkuCheckDialog from '@/components/admin/VariantSkuCheckDialog';
 import BulkVariantSkuCheckDialog from '@/components/admin/BulkVariantSkuCheckDialog';
+import { matchesAdminProductSearch } from '@/components/admin/adminProductSearch';
 import BizimHesapCollectionSettings from '@/components/admin/BizimHesapCollectionSettings';
 import OrderPriceSummary from '@/components/admin/OrderPriceSummary';
 import PartnerAdminPanel from '@/components/partner/PartnerAdminPanel';
@@ -97,6 +98,7 @@ interface Product {
   isActive: boolean;
   isFeatured: boolean;
   isNew: boolean;
+  isArchived?: boolean;
   relatedProductIds?: string[];
   createdAt: string;
 }
@@ -234,6 +236,8 @@ export default function AdminDashboard() {
     return 'dashboard';
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const [productListTab, setProductListTab] = useState<'active' | 'archived'>('active');
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [skuCheckProductId, setSkuCheckProductId] = useState<string | null>(null);
@@ -252,6 +256,7 @@ export default function AdminDashboard() {
   const [bulkAIOverwrite, setBulkAIOverwrite] = useState(false);
   const [bulkAIProgress, setBulkAIProgress] = useState<{running: boolean; done: boolean; message: string; results?: any[]}>({running: false, done: false, message: ''});
   const queryClient = useQueryClient();
+  const { toast } = useToast();
 
   const { data: adminUser, isLoading: userLoading } = useQuery({
     queryKey: ['admin', 'me'],
@@ -274,10 +279,11 @@ export default function AdminDashboard() {
     refetchInterval: 30000,
   });
 
-  const { data: products = [] } = useQuery<Product[]>({
+  const { data: products = [], isLoading: productsLoading, isError: productsError, refetch: refetchProducts } = useQuery<Product[]>({
     queryKey: ['admin', 'products'],
     queryFn: async () => {
       const response = await fetch('/api/admin/products');
+      if (!response.ok) throw new Error('Ürünler yüklenemedi');
       return response.json();
     },
     enabled: !!adminUser,
@@ -343,6 +349,36 @@ export default function AdminDashboard() {
       return response.json();
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'products'] }),
+  });
+
+  const archiveProductsMutation = useMutation({
+    mutationFn: async ({ productIds, archived }: { productIds: string[]; archived: boolean }) => {
+      const response = await fetch('/api/admin/products/archive', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productIds, archived }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Ürün durumu güncellenemedi');
+      return result as { success: boolean; updatedCount: number };
+    },
+    onSuccess: (result, variables) => {
+      setSelectedProductIds([]);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'products'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-low-stock'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/products'] });
+      toast({
+        title: variables.archived ? 'Ürünler arşivlendi' : 'Ürünler geri yüklendi',
+        description: `${result.updatedCount} ürün güncellendi.`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({ title: 'İşlem başarısız', description: error.message, variant: 'destructive' });
+    },
   });
 
   const deleteCategoryMutation = useMutation({
@@ -495,9 +531,26 @@ export default function AdminDashboard() {
   
   const allSidebarItems = sidebarCategories.flatMap(cat => cat.items);
 
-  const filteredProducts = products.filter(p => 
-    p.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const productList = products.filter(product => !!product.isArchived === (productListTab === 'archived'));
+  const filteredProducts = productList.filter(product => {
+    const variantSkus = allVariants
+      .filter((variant: any) => variant.productId === product.id)
+      .map((variant: any) => variant.sku || variant.variantSku || '');
+    return matchesAdminProductSearch(searchQuery, product, variantSkus);
+  });
+  const activeProductCount = products.filter(product => !product.isArchived).length;
+  const archivedProductCount = products.filter(product => !!product.isArchived).length;
+  const selectableFilteredProducts = filteredProducts.slice(0, 1000);
+  const allFilteredProductsSelected = filteredProducts.length > 0 &&
+    selectableFilteredProducts.every(product => selectedProductIds.includes(product.id));
+
+  const requestProductArchiveChange = (productIds: string[], archived: boolean) => {
+    if (productIds.length === 0) return;
+    const confirmation = archived
+      ? 'Seçili ürünleri arşivlemek üzeresiniz. Bu işlem tüm varyantların stok miktarını sıfırlar. Ürünlerin mağazadaki görünürlüğü değişmez. Devam etmek istiyor musunuz?'
+      : 'Seçili ürünleri arşivden geri yüklemek üzeresiniz. Stok miktarları sıfır olarak kalır. Satışa hazır hale getirmek için her varyanta yeni stok miktarını manuel olarak girmeniz gerekir. Devam etmek istiyor musunuz?';
+    if (window.confirm(confirmation)) archiveProductsMutation.mutate({ productIds, archived });
+  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -747,20 +800,51 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === 'products' && (
-            <div>
+            <div className="min-w-0">
+              <div className="mb-5 flex flex-wrap gap-2 border-b border-zinc-800" role="tablist" aria-label="Ürün listesi">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={productListTab === 'active'}
+                  onClick={() => { setProductListTab('active'); setSelectedProductIds([]); }}
+                  className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors ${productListTab === 'active' ? 'border-white text-white' : 'border-transparent text-zinc-400 hover:text-white'}`}
+                >
+                  Ürünler ({activeProductCount})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={productListTab === 'archived'}
+                  onClick={() => { setProductListTab('archived'); setSelectedProductIds([]); }}
+                  className={`border-b-2 px-4 py-3 text-sm font-medium transition-colors ${productListTab === 'archived' ? 'border-white text-white' : 'border-transparent text-zinc-400 hover:text-white'}`}
+                >
+                  Arşiv ({archivedProductCount})
+                </button>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                <div className="relative">
+                <div className="relative w-full sm:w-auto">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-400" />
                   <input
                     type="text"
-                    placeholder="Ürün ara..."
+                    placeholder="Ürün, ürün SKU veya varyant SKU ara..."
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-10 pr-4 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 w-64"
+                    onChange={(e) => { setSearchQuery(e.target.value); setSelectedProductIds([]); }}
+                    className="w-full sm:w-72 pl-10 pr-4 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500"
                     data-testid="input-search-products"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
+                  {selectedProductIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => requestProductArchiveChange(selectedProductIds, productListTab !== 'archived')}
+                      disabled={archiveProductsMutation.isPending}
+                      className={`flex items-center gap-2 rounded-lg px-4 py-2 font-medium transition-colors disabled:opacity-50 ${productListTab === 'archived' ? 'bg-emerald-700 text-white hover:bg-emerald-600' : 'bg-amber-600 text-white hover:bg-amber-500'}`}
+                    >
+                      {productListTab === 'archived' ? <RotateCcw className="h-4 w-4" /> : <Package className="h-4 w-4" />}
+                      {productListTab === 'archived' ? 'Seçilenleri Geri Yükle' : 'Seçilenleri Arşivle'} ({selectedProductIds.length})
+                    </button>
+                  )}
                   <button
                     onClick={() => setShowBulkSkuCheck(true)}
                     className="flex items-center gap-2 px-4 py-2 bg-zinc-800 text-white rounded-lg font-medium hover:bg-zinc-700 transition-colors border border-zinc-700"
@@ -817,21 +901,45 @@ export default function AdminDashboard() {
                     <Sparkles className="w-4 h-4" />
                     Toplu AI Açıklama
                   </button>
-                  <button
-                    onClick={() => { setEditingProduct(null); setShowProductModal(true); }}
-                    className="flex items-center gap-2 px-4 py-2 bg-white text-black rounded-lg font-medium hover:bg-zinc-200 transition-colors"
-                    data-testid="button-add-product"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Yeni Ürün
-                  </button>
+                  {productListTab === 'active' && (
+                    <button
+                      onClick={() => { setEditingProduct(null); setShowProductModal(true); }}
+                      className="flex items-center gap-2 px-4 py-2 bg-white text-black rounded-lg font-medium hover:bg-zinc-200 transition-colors"
+                      data-testid="button-add-product"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Yeni Ürün
+                    </button>
+                  )}
                 </div>
               </div>
 
+              {filteredProducts.length > 1000 && (
+                <p className="mb-3 text-xs text-zinc-500">Toplu işlem sınırı nedeniyle seçim en fazla 1000 ürünle yapılır.</p>
+              )}
+
+              {productsError ? (
+                <div className="rounded-xl border border-red-500/30 bg-red-500/5 p-8 text-center">
+                  <p className="text-white">Ürünler yüklenemedi.</p>
+                  <button type="button" onClick={() => refetchProducts()} className="mt-3 rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-200 hover:bg-zinc-800">Yeniden Dene</button>
+                </div>
+              ) : (
               <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-                <table className="w-full">
+                <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px]">
                   <thead className="bg-zinc-800/50">
                     <tr>
+                      <th className="px-4 py-4 text-left">
+                        <input
+                          type="checkbox"
+                          aria-label={allFilteredProductsSelected ? 'Filtrelenmiş ürünlerin seçimini kaldır' : 'Filtrelenmiş ürünleri seç, en fazla 1000 ürün'}
+                          checked={allFilteredProductsSelected}
+                          onChange={(event) => setSelectedProductIds(event.target.checked
+                            ? selectableFilteredProducts.map(product => product.id)
+                            : selectedProductIds.filter(id => !filteredProducts.some(product => product.id === id)))}
+                          className="h-4 w-4 rounded border-zinc-600 bg-zinc-800 accent-white"
+                        />
+                      </th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-zinc-400">Ürün</th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-zinc-400">Kategori</th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-zinc-400">Fiyat</th>
@@ -840,8 +948,31 @@ export default function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredProducts.map((product) => (
+                    {productsLoading ? (
+                      Array.from({ length: 4 }, (_, index) => (
+                        <tr key={`product-skeleton-${index}`} className="border-t border-zinc-800 animate-pulse">
+                          <td colSpan={6} className="px-6 py-5"><div className="h-4 w-2/3 rounded bg-zinc-800" /></td>
+                        </tr>
+                      ))
+                    ) : filteredProducts.map((product) => (
                       <tr key={product.id} className="border-t border-zinc-800 hover:bg-zinc-800/30" data-testid={`row-product-${product.id}`}>
+                        <td className="px-4 py-4">
+                          <input
+                            type="checkbox"
+                            aria-label={`${product.name} ürününü seç`}
+                            checked={selectedProductIds.includes(product.id)}
+                            onChange={(event) => {
+                              if (event.target.checked && selectedProductIds.length >= 1000) {
+                                toast({ title: 'Seçim sınırı', description: 'Tek seferde en fazla 1000 ürün seçebilirsiniz.', variant: 'destructive' });
+                                return;
+                              }
+                              setSelectedProductIds(current => event.target.checked
+                                ? [...current, product.id]
+                                : current.filter(id => id !== product.id));
+                            }}
+                            className="h-4 w-4 rounded border-zinc-600 bg-zinc-800 accent-white"
+                          />
+                        </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
                             {product.images?.[0] && (
@@ -851,6 +982,7 @@ export default function AdminDashboard() {
                               <p className="font-medium text-white">{product.name}</p>
                               <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
                                 {product.sku && <span className="text-purple-400 font-mono">{product.sku}</span>}
+                                {product.isArchived && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Arşivde</span>}
                                 {product.sku && (
                                   <button
                                     type="button"
@@ -899,19 +1031,20 @@ export default function AdminDashboard() {
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex justify-end gap-2">
-                            <button
+                            {!product.isArchived && <button
                               onClick={() => { setEditingProduct(product); setShowProductModal(true); }}
                               className="p-2 hover:bg-zinc-700 rounded-lg transition-colors text-zinc-400 hover:text-white"
                               title="Düzenle"
                               data-testid={`button-edit-product-${product.id}`}
                             >
                               <Edit className="w-4 h-4" />
-                            </button>
+                            </button>}
                             <button
                               onClick={() => {
                                 const duplicatedProduct = {
                                   ...product,
                                   id: undefined,
+                                  isArchived: false,
                                   name: `${product.name} (Kopya)`,
                                   slug: '',
                                   sku: product.sku ? `${product.sku}-KOPYA` : undefined,
@@ -926,6 +1059,16 @@ export default function AdminDashboard() {
                               <Copy className="w-4 h-4" />
                             </button>
                             <button
+                              type="button"
+                              onClick={() => requestProductArchiveChange([product.id], !product.isArchived)}
+                              disabled={archiveProductsMutation.isPending}
+                              className={`p-2 rounded-lg transition-colors text-zinc-400 disabled:opacity-50 ${product.isArchived ? 'hover:bg-emerald-500/20 hover:text-emerald-400' : 'hover:bg-amber-500/20 hover:text-amber-300'}`}
+                              title={product.isArchived ? 'Arşivden geri yükle' : 'Arşivle'}
+                              aria-label={`${product.name} ürününü ${product.isArchived ? 'arşivden geri yükle' : 'arşivle'}`}
+                            >
+                              {product.isArchived ? <RotateCcw className="w-4 h-4" /> : <Package className="w-4 h-4" />}
+                            </button>
+                            <button
                               onClick={() => { if (confirm('Bu ürünü silmek istediğinize emin misiniz?')) deleteProductMutation.mutate(product.id); }}
                               className="p-2 hover:bg-red-500/20 rounded-lg transition-colors text-zinc-400 hover:text-red-400"
                               title="Sil"
@@ -937,16 +1080,18 @@ export default function AdminDashboard() {
                         </td>
                       </tr>
                     ))}
-                    {filteredProducts.length === 0 && (
+                    {!productsLoading && filteredProducts.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-6 py-12 text-center text-zinc-500">
-                          Ürün bulunamadı
+                        <td colSpan={6} className="px-6 py-12 text-center text-zinc-500">
+                          {productListTab === 'archived' ? 'Arşivde ürün bulunamadı' : 'Ürün bulunamadı'}
                         </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
+              )}
             </div>
           )}
 
@@ -5206,15 +5351,18 @@ function AbandonedCartsPanel() {
   );
 }
 
+const EMPTY_INVENTORY_VARIANTS: any[] = [];
+
 function InventoryPanel() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [lowStockThreshold, setLowStockThreshold] = useState(5);
   const [selectedVariants, setSelectedVariants] = useState<{ id: string; stock: number }[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 20;
 
-  const { data: allVariants = [], isLoading: variantsLoading } = useQuery({
+  const { data: inventoryData, isLoading: variantsLoading, isError: variantsError, refetch: refetchVariants } = useQuery({
     queryKey: ['admin-inventory'],
     queryFn: async () => {
       const res = await fetch('/api/admin/inventory', { credentials: 'include' });
@@ -5222,8 +5370,9 @@ function InventoryPanel() {
       return res.json();
     },
   });
+  const allVariants = inventoryData ?? EMPTY_INVENTORY_VARIANTS;
 
-  const { data: lowStockVariants = [], isLoading: lowStockLoading } = useQuery({
+  const { data: lowStockVariants = [], isLoading: lowStockLoading, isError: lowStockError, refetch: refetchLowStock } = useQuery({
     queryKey: ['admin-low-stock', lowStockThreshold],
     queryFn: async () => {
       const res = await fetch(`/api/admin/inventory/low-stock?threshold=${lowStockThreshold}`, { credentials: 'include' });
@@ -5231,6 +5380,13 @@ function InventoryPanel() {
       return res.json();
     },
   });
+
+  useEffect(() => {
+    setSelectedVariants(current => current.filter(selected => {
+      const variant = allVariants.find((item: any) => item.id === selected.id);
+      return variant && !variant.product?.isArchived;
+    }));
+  }, [allVariants]);
 
   const bulkUpdateMutation = useMutation({
     mutationFn: async (updates: { variantId: string; stock: number; reason?: string }[]) => {
@@ -5240,13 +5396,17 @@ function InventoryPanel() {
         credentials: 'include',
         body: JSON.stringify({ updates }),
       });
-      if (!res.ok) throw new Error('Failed to update stock');
-      return res.json();
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || 'Stok güncellenemedi');
+      return result;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-inventory'] });
       queryClient.invalidateQueries({ queryKey: ['admin-low-stock'] });
       setSelectedVariants([]);
+    },
+    onError: (error: Error) => {
+      toast({ title: 'Stok güncellenemedi', description: error.message, variant: 'destructive' });
     },
   });
 
@@ -5261,8 +5421,15 @@ function InventoryPanel() {
   };
 
   const applyBulkUpdate = () => {
-    if (selectedVariants.length === 0) return;
-    bulkUpdateMutation.mutate(selectedVariants.map(v => ({
+    const eligibleUpdates = selectedVariants.filter(selected => {
+      const variant = allVariants.find((item: any) => item.id === selected.id);
+      return variant && !variant.product?.isArchived;
+    });
+    if (eligibleUpdates.length === 0) {
+      setSelectedVariants([]);
+      return;
+    }
+    bulkUpdateMutation.mutate(eligibleUpdates.map(v => ({
       variantId: v.id,
       stock: v.stock,
       reason: 'Admin panel toplu güncelleme',
@@ -5303,7 +5470,12 @@ function InventoryPanel() {
         </div>
       </div>
 
-      {lowStockVariants.length > 0 && (
+      {lowStockError ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/5 p-4">
+          <p className="text-sm text-red-200">Düşük stok bilgisi yüklenemedi.</p>
+          <button type="button" onClick={() => refetchLowStock()} className="rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-200 hover:bg-zinc-800">Yeniden Dene</button>
+        </div>
+      ) : !lowStockLoading && lowStockVariants.length > 0 && (
         <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-6">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-yellow-400 shrink-0 mt-0.5" />
@@ -5380,7 +5552,7 @@ function InventoryPanel() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="pl-10 pr-4 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20 w-64"
+                className="w-full sm:w-64 pl-10 pr-4 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20"
                 data-testid="input-inventory-search"
               />
             </div>
@@ -5401,16 +5573,24 @@ function InventoryPanel() {
           </div>
         </div>
 
-        {variantsLoading ? (
+        {variantsError ? (
+          <div className="p-8 text-center">
+            <p className="text-red-200">Stok bilgileri yüklenemedi.</p>
+            <button type="button" onClick={() => refetchVariants()} className="mt-3 rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-200 hover:bg-zinc-800">Yeniden Dene</button>
+          </div>
+        ) : variantsLoading ? (
           <div className="p-8 flex justify-center">
             <Loader2 className="w-6 h-6 animate-spin text-zinc-500" />
           </div>
         ) : (() => {
-          const filteredVariants = allVariants.filter((v: any) =>
-            v.product?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            v.size?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            v.color?.toLowerCase().includes(searchQuery.toLowerCase())
-          );
+          const filteredVariants = allVariants.filter((v: any) => {
+            return matchesAdminProductSearch(
+              searchQuery,
+              v.product || {},
+              [v.sku || v.variantSku || ''],
+              [v.size, v.color],
+            );
+          });
           const totalPages = Math.ceil(filteredVariants.length / itemsPerPage);
           const paginatedVariants = filteredVariants.slice(
             (currentPage - 1) * itemsPerPage,
@@ -5433,7 +5613,7 @@ function InventoryPanel() {
                   <tbody className="divide-y divide-zinc-800">
                     {paginatedVariants.map((v: any) => {
                       const pendingChange = selectedVariants.find(sv => sv.id === v.id);
-                      const currentStock = pendingChange?.stock ?? v.stock;
+                      const currentStock = v.product?.isArchived ? v.stock : pendingChange?.stock ?? v.stock;
                       return (
                         <tr key={v.id} className={pendingChange ? 'bg-blue-500/5' : ''}>
                           <td className="px-6 py-4">
@@ -5443,7 +5623,10 @@ function InventoryPanel() {
                                   <img src={v.product.images[0]} alt="" className="w-full h-full object-cover" />
                                 )}
                               </div>
-                              <span className="text-sm text-white">{v.product?.name || 'Bilinmeyen'}</span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm text-white">{v.product?.name || 'Bilinmeyen'}</span>
+                                {v.product?.isArchived && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Arşivde</span>}
+                              </div>
                             </div>
                           </td>
                           <td className="px-6 py-4 text-sm text-zinc-400">{v.size || '-'}</td>
@@ -5454,8 +5637,12 @@ function InventoryPanel() {
                               type="number"
                               value={currentStock}
                               onChange={(e) => handleStockChange(v.id, parseInt(e.target.value) || 0)}
+                              disabled={!!v.product?.isArchived}
+                              aria-label={`${v.product?.name || 'Ürün'} ${v.size || ''} stok miktarı${v.product?.isArchived ? ', arşivde düzenlenemez' : ''}`}
                               className={`w-20 px-2 py-1 rounded-lg text-sm ${
-                                currentStock <= lowStockThreshold
+                                v.product?.isArchived
+                                  ? 'cursor-not-allowed bg-zinc-800/60 border-zinc-700 text-zinc-500'
+                                  : currentStock <= lowStockThreshold
                                   ? 'bg-yellow-500/20 border-yellow-500/50 text-yellow-400'
                                   : 'bg-zinc-800 border-zinc-700 text-white'
                               } border`}

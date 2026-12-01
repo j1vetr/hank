@@ -7,6 +7,7 @@ import { createServer } from "http";
 import { runAutoCartCampaignMigration, runInvoiceTrackingMigration } from "./runMigrations";
 import { runPartnerMigration } from "./partnerMigration";
 import { runTrendyolMigration } from "./trendyol/migration";
+import { runProductArchiveMigration } from "./productArchiveMigration";
 import { startTrendyolWorker } from "./trendyol/worker";
 
 const app = express();
@@ -74,6 +75,7 @@ app.use((req, res, next) => {
   await runAutoCartCampaignMigration();
   await runInvoiceTrackingMigration();
   await runPartnerMigration();
+  await runProductArchiveMigration();
   await runTrendyolMigration();
   await registerRoutes(httpServer, app);
   await startTrendyolWorker();

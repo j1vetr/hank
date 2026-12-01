@@ -100,6 +100,7 @@ export const products = pgTable("products", {
   availableColors: jsonb("available_colors").$type<{name: string, hex: string}[]>().default([]).notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   isFeatured: boolean("is_featured").default(false).notNull(),
+  isArchived: boolean("is_archived").default(false).notNull(),
   isNew: boolean("is_new").default(false).notNull(),
   discountBadge: text("discount_badge"),
   relatedProductIds: jsonb("related_product_ids").$type<string[]>().default([]).notNull(),
@@ -109,6 +110,7 @@ export const products = pgTable("products", {
 
 export const insertProductSchema = createInsertSchema(products).omit({
   id: true,
+  isArchived: true,
   createdAt: true,
   updatedAt: true,
 });
