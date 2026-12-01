@@ -4,3 +4,4 @@
 - [Partner paneli gereksinimleri](partner-panel.md) — Mevcut influencer kodlarıyla hesap açılışı, kullanıcı adı veya kodla giriş ve adminden şifre sıfırlama.
 - [Kampanya görselleri ve kapsam](campaign-artwork-scope.md) — Kullanıcının gönderdiği görsel ve kampanya metni yorumlanmadan kullanılır, tasarım isteğinde indirime dokunulmaz.
 - [Sunucuya taşınabilir paketler](package-portability.md) — Kendi sunucusunda npm install kullanılıyor. Kilit dosyasında Replit iç paket adresleri bırakılmaz.
+- [Trendyol kapsamı](trendyol-scope.md) — Ürün aktarımı ve kanala özel yüzde fiyat farkı isteniyor. Trendyol satışlarını HANK panelinde gösterme gereği yok.
