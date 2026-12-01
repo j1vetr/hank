@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { withProductStock, type ProductStock } from "./productStock";
 import { ProductArchiveError } from "./productArchive";
 import { syncPartnerCommission } from "./partnerFinance";
 import { bizimHesapCollectionSettings, type BizimHesapCollectionSettings } from "@shared/schema";
@@ -159,7 +160,7 @@ export interface IStorage {
     sizes?: string[];
     colors?: string[];
     sort?: 'price_asc' | 'price_desc' | 'newest' | 'popular';
-  }): Promise<Product[]>;
+  }): Promise<(Product & ProductStock)[]>;
   getProduct(id: string): Promise<Product | undefined>;
   getProductBySlug(slug: string): Promise<Product | undefined>;
   createProduct(product: InsertProduct): Promise<Product>;
@@ -439,7 +440,7 @@ export class DbStorage implements IStorage {
     sizes?: string[];
     colors?: string[];
     sort?: 'price_asc' | 'price_desc' | 'newest' | 'popular';
-  }): Promise<Product[]> {
+  }): Promise<(Product & ProductStock)[]> {
     const conditions = [eq(products.isActive, true)];
     
     // Handle category filter with multi-category support
@@ -498,7 +499,7 @@ export class DbStorage implements IStorage {
       );
     }
     
-    return result;
+    return withProductStock(result);
   }
 
   async getProduct(id: string): Promise<Product | undefined> {
@@ -735,11 +736,12 @@ export class DbStorage implements IStorage {
     
     if (productIds.length === 0) return [];
     
-    return db.select().from(products)
+    const result = await db.select().from(products)
       .where(and(
         inArray(products.id, productIds),
         eq(products.isActive, true)
       ));
+    return withProductStock(result);
   }
 
   async getCartItems(sessionId: string): Promise<any[]> {
@@ -952,7 +954,7 @@ export class DbStorage implements IStorage {
         inArray(products.id, productIds)
       )
     );
-    return result;
+    return withProductStock(result);
   }
 
   async isFavorite(userId: string, productId: string): Promise<boolean> {

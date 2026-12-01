@@ -6,6 +6,7 @@ import { useFavoriteIds, useToggleFavorite } from '@/hooks/useFavorites';
 import { QuickViewModal } from './QuickViewModal';
 import { getOriginalPrice } from '@/lib/discountPrice';
 import { useQuery } from '@tanstack/react-query';
+import { isProductOutOfStock } from '../../../shared/productAvailability';
 
 interface ProductVariant {
   id: string;
@@ -26,6 +27,8 @@ interface Product {
   isNew?: boolean;
   discountBadge?: string | null;
   variants?: ProductVariant[];
+  stockQuantity?: number;
+  isArchived?: boolean;
   availableSizes?: string[];
   availableColors?: { name: string; hex: string }[];
 }
@@ -72,8 +75,7 @@ export const ProductCard = memo(function ProductCard({ product }: ProductCardPro
     ? Array.from(new Set(product.variants.map(v => v.colorHex).filter(Boolean)))
     : [];
 
-  const totalStock = product.variants?.reduce((sum, v) => sum + (v.stock || 0), 0) ?? 0;
-  const isOutOfStock = product.variants && product.variants.length > 0 && totalStock === 0;
+  const isOutOfStock = isProductOutOfStock(product);
 
   const handleQuickView = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -151,11 +153,12 @@ export const ProductCard = memo(function ProductCard({ product }: ProductCardPro
               )}
 
               {isOutOfStock && (
-                <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-                  <span className="bg-red-600 text-white text-xs font-bold px-3 py-1.5 tracking-wider rounded">
-                    TÜKENDİ
-                  </span>
-                </div>
+                <span
+                  data-testid={`badge-out-of-stock-${product.id}`}
+                  className="absolute bottom-2 right-2 sm:bottom-[4.25rem] z-10 rounded border border-red-400/50 bg-zinc-950/90 px-2 py-1 text-[9px] font-black tracking-[0.12em] text-red-100 shadow-sm"
+                >
+                  STOKTA YOK
+                </span>
               )}
 
               <motion.button

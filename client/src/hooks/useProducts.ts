@@ -18,6 +18,8 @@ export interface Product {
   createdAt: string;
   updatedAt: string;
   variants?: ProductVariant[];
+  stockQuantity?: number;
+  isArchived?: boolean;
 }
 
 export interface ProductVariant {
