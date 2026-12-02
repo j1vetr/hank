@@ -21,6 +21,10 @@ Replit'e özel bir adres eklenmedi. Node.js 20 veya daha yeni bir sürüm kullan
    veritabanı tetikleyicileri başlangıçta idempotent olarak hazırlanır. Veritabanı
    kullanıcısının bu nesneleri oluşturma yetkisi bulunmalı.
 
+Bu güncelleme için `npm run db:push` çalıştırmayın. Trendyol'a ait özel SQL
+tabloları ortak Drizzle şemasında yer almaz. Araç bunları silmeyi önerirse
+işlemi iptal edin. Gerekli ek alanları uygulamanın başlangıç adımı hazırlar.
+
 Veritabanı başka bir servise taşınmaz. Mevcut tablolar silinmez. Ayrı bir Redis veya
 kuyruk sunucusu gerekmez. Arka plan işleyicisi web sunucusuyla birlikte çalışır.
 PostgreSQL kuyruğu kalıcıdır. Birden fazla süreç varsa ortak veritabanı kilidi aynı
@@ -29,8 +33,25 @@ Sadece tarayıcıyı açık bırakmak yeterli değildir. Sunucu süreci sürekli
 
 ## API Bilgileri
 
-Trendyol Satıcı Merkezi içindeki entegrasyon bilgilerini sunucunuzun güvenli ortam
-değişkeni yönetimine tanımlayın:
+Önerilen yöntem, Admin > Trendyol > Ayarlar ekranındaki adımları izlemektir.
+Trendyol Satıcı Merkezi içindeki Entegrasyon Bilgileri bölümünden **Satıcı ID
+(Cari ID)**, **API Key** ve **API Secret** bilgilerini alın. İlk adımda bunları
+girin ve gerçek mağazanız için **Canlı ortam** seçin. Entegrasyon Referans Kodu
+ve Token bu bağlantı için gerekli değildir.
+
+Anahtarlar sunucuda AES-256-GCM ile şifrelenerek saklanır, tekrar tarayıcıya
+gönderilmez. Alanları boş bırakmak mevcut bilgileri korur. Güncelleme için iki
+anahtarı birlikte girin. API bilgilerini değiştirmek eski bağlantı ve katalog
+kontrolünü temizler ve otomatik aktarımı duraklatır.
+
+Sunucunuzda en az 32 karakterli, kalıcı bir `SESSION_SECRET` bulunmalıdır.
+Bu anahtarı Git'e koymayın ve her yeniden başlatmada değiştirmeyin.
+Şifreli veritabanı yedeğini geri yüklerken aynı sunucu anahtarını güvenli
+ortam yönetiminden geri yükleyin. Anahtar kaybolursa API bilgilerini yeniden
+girmeniz gerekir. Bildirim anahtarı ilk kayıtta otomatik oluşturulur.
+
+Mevcut ortam değişkeni kurulumu da desteklenmeye devam eder. Panelde kaydedilmiş
+bir API çifti varsa öncelikle o kullanılır:
 
 | Değişken | Amaç |
 | --- | --- |
@@ -38,19 +59,23 @@ değişkeni yönetimine tanımlayın:
 | `TRENDYOL_API_SECRET` | Trendyol API parolası |
 | `TRENDYOL_WEBHOOK_KEY` | Bildirimler için oluşturacağınız en az 32 karakterli rastgele anahtar |
 
-Bu bilgileri sohbete, Git'e, admin formuna veya ekran görüntüsüne koymayın.
-Anahtarlar yalnızca sunucu tarafından kullanılır. Admin sadece tanımlı olup olmadığını görür.
-Ortam değişkeni değiştiğinde sunucu sürecini yeniden başlatın.
+Bu bilgileri sohbete, Git'e veya ekran görüntüsüne koymayın.
+Panelde yalnızca yönetici oturumunda açılan parola alanlarına girin ve HTTPS
+kullanın. Ortam değişkenini elle değiştirdiğinizde sunucu sürecini yeniden başlatın.
+Panelden kaydettiğiniz API bilgileri için yeniden başlatma gerekmez.
 
 ## İlk Kurulum Sırası
 
-1. Ayarlar'da doğru ortamı ve satıcı numarasını seçin. Gerçek mağaza için Canlı
+1. Ayarlar'ın ilk adımında Satıcı ID, API Key ve API Secret bilgilerini kaydedin.
+   Gerçek mağaza için Canlı
    ortamı kullanın. Test ortamını ayrı bir test veritabanında kullanın. Bağlı kayıt
    veya aktarım işi oluştuktan sonra aynı veritabanında ortam veya mağaza değişmez.
    Bu kısıt test barkodlarının canlı ürünlerle karışmasını önler.
 2. Mağazanızın herkese açık HTTPS alan adını yazın. Göreli görsel yolları bu adrese
    göre çözülür. Başka bir mağazanın veya geliştirme önizlemesinin adresini yazmayın.
-3. Ayarları kaydedip **Bağlantıyı Doğrula** işlemini çalıştırın.
+3. **Bağlantıyı doğrula** işlemini çalıştırın. Adres ve marka listeleri aynı ekranda
+   otomatik yüklenir. Kargo çıkış adresi deponuz, iade kabul adresi müşterinin
+   ürünü geri göndereceği noktadır. Bu alanlara site adresi yazılmaz.
 4. **Kataloğu Kontrol Et** ile mevcut ilanları okuyun. Bu işlem HANK'a ürün veya
    sipariş aktarmadığı gibi uzaktaki fiyat ve stoğu da değiştirmez.
 5. Mevcut ilanları, **Uzak Katalog** bölümünden gerçek barkodlarını seçerek yerel
@@ -66,7 +91,8 @@ Ortam değişkeni değiştiğinde sunucu sürecini yeniden başlatın.
    miktardan çıkarın. Eski siparişler başlangıçtan sonra tekrar düşülmez.
    Başka bir entegratör aynı stoğa yazıyorsa önce stok sahipliğini çözün.
 10. Stok sahipliğini kaydedin ve **Fiziksel Stok Başlangıcı Yap** işlemini onaylayın.
-11. Webhook'u kaydedin. Alıcı yol `/api/marketplace/events` olur ve `x-api-key`
+11. **Bildirim bağlantısını kur** düğmesine basın. Anahtar otomatik hazırlanır,
+    ayrıca girmeniz gerekmez. Alıcı yol `/api/marketplace/events` olur ve `x-api-key`
     başlığıyla doğrulanır. Bildirim kalıcı olarak kaydedilmeden başarılı cevap verilmez.
 12. Entegrasyonu açın. Stok ve fiyat otomasyonunu birbirinden bağımsız seçebilirsiniz.
 13. Önce 1 ile 3 ürün arasında seçim yapın. **Oluştur**, **Fiyatı Güncelle** veya
@@ -124,6 +150,9 @@ sorgulama süresi kaçırılırsa sonuç mağazadan uzlaştırılır.
 - `npx tsx script/test-trendyol-integration.ts` ayrı geçici PostgreSQL şemasında
   kuyruk, stok, tekrar, kesinti ve kısmi hata senaryolarını çalıştırır. Gerçek
   pazaryerine istek göndermez. Sadece geliştirme veritabanında çalıştırın.
+- `npx tsx script/test-trendyol-setup.ts` şifreli kayıt, bağlantı doğrulama, adres
+  yenileme, anahtar değişimi ve hata senaryolarını ayrı geçici şemada kontrol eder.
+  Gerçek pazaryerine istek göndermez.
 - `npx tsx script/test-trendyol-browser.ts` geçici yönetici ve ürünle gerçek giriş,
   beş bölüm, fiyat kuralı ve mobil akışlarını kontrol eder. Sadece geliştirme önizlemesinde çalıştırın.
 

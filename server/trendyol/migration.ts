@@ -6,6 +6,7 @@ export async function runTrendyolMigration() {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(71643015)`);
     await tx.execute(sql.raw(`
     CREATE TABLE IF NOT EXISTS ty_settings (id integer PRIMARY KEY CHECK(id=1), config jsonb NOT NULL DEFAULT '{}');
+    ALTER TABLE ty_settings ADD COLUMN IF NOT EXISTS secret_config text;
     INSERT INTO ty_settings(id) VALUES(1) ON CONFLICT DO NOTHING;
     CREATE TABLE IF NOT EXISTS ty_products (
       product_id varchar PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,

@@ -51,6 +51,10 @@ export interface TySettings {
   stockOwnershipConfirmed: boolean;
   credentialsPresent: boolean;
   webhookKeyPresent: boolean;
+  credentialsSource?: "panel" | "environment" | "none";
+  credentialStorageReady?: boolean;
+  credentialsError?: string | null;
+  webhookRegisteredAt?: string | null;
   pilotProductIds: string[];
   pilotVerifiedAt: string | null;
 }

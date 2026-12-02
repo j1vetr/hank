@@ -39,7 +39,7 @@ try {
   await panel.getByRole("button",{name:"Oluştur",exact:true}).click();
   let dialog=page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("tanımlı değil");
+  await expect(dialog).toContainText("Trendyol API bilgileri eksik");
   await expect(dialog.getByRole("button",{name:"Onayla ve Kuyruğa Al"})).toBeDisabled();
   await dialog.getByRole("button",{name:"Vazgeç"}).click();
   await tab("Fiyat Kuralları").click();
@@ -72,8 +72,9 @@ try {
   await tab("İşlem Geçmişi").click();
   await expect(panel).toContainText("İşlem");
   await tab("Ayarlar").click();
-  await expect(panel).toContainText("TRENDYOL_API_KEY");
-  await expect(panel).toContainText("Kontrollü Canlı Deneme");
+  await expect(panel).toContainText("API Key");
+  await expect(panel).toContainText("API Secret");
+  await expect(panel.getByRole("heading",{name:"Önce bağlantı, sonra ürün ayarları"})).toBeVisible();
   await page.screenshot({path:"generated-artifacts/trendyol-settings-desktop.jpg"});
   for (const width of [390,320]) {
     await page.setViewportSize({width,height:844});
@@ -96,7 +97,8 @@ try {
     await page.screenshot({path:`generated-artifacts/trendyol-preview-${width}.jpg`});
     await dialog.getByRole("button",{name:"Vazgeç"}).click();
     await tab("Ayarlar").click();
-    await expect(panel).toContainText("Güvenli Stok Başlangıcı");
+    await panel.locator("summary").filter({hasText:"Gelişmiş aktarım ve stok ayarları"}).click();
+    await expect(panel.getByRole("heading",{name:"Güvenli stok başlangıcı"})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
   }
   expect(errors).toEqual([]);

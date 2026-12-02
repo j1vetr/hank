@@ -1,5 +1,5 @@
 import { Router, type Express, type RequestHandler } from "express";
-import { timingSafeEqual, createHash } from "node:crypto";
+import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
@@ -12,6 +12,9 @@ import { createPreview, loadPreview, transferPlan, publicHttps } from "./plan";
 import { previewRule, commitRule } from "./rules";
 import { enqueue, scanChanges, workerTick } from "./worker";
 import { persistStockEvents, pollOrders } from "./inventory";
+import { decryptCredentials, encryptCredentials, type StoredTrendyolCredentials } from "./credentialCrypto";
+import { loadCredentials } from "./credentials";
+import type { TySettings } from "../../shared/trendyol";
 
 const decimal=z.string().regex(/^-?\d{1,10}(\.\d{1,2})?$/);
 const id=z.string().min(1).max(100);
@@ -37,6 +40,12 @@ const settingsSchema=z.object({
   minPrice:decimal.optional(),maxPrice:decimal.optional(),stockOwnershipConfirmed:z.boolean().optional(),
 });
 const confirm=z.object({confirmed:z.literal(true)});
+const credentialSchema=z.object({
+  sellerId:z.string().trim().regex(/^\d+$/).max(30),
+  environment:z.enum(["stage","production"]),
+  apiKey:z.string().trim().min(1).max(4096).regex(/^[^\s:]+$/).optional(),
+  apiSecret:z.string().trim().min(1).max(4096).regex(/^\S+$/).optional(),
+}).strict().refine(v=>!!v.apiKey===!!v.apiSecret);
 const action=z.enum(["create","content","stock","price","withdraw","archive"]);
 const uuid=z.string().uuid();
 function safe(handler:(req:any,res:any)=>Promise<any>):RequestHandler {
@@ -47,43 +56,85 @@ function safe(handler:(req:any,res:any)=>Promise<any>):RequestHandler {
     return res.status(500).json({error:"İşlem tamamlanamadı. Kaydı yenileyip tekrar deneyin."});
   }); };
 }
-async function saveSettings(body:unknown) {
-  const patch=settingsSchema.parse(body), old=await settings(), next={...old,...patch};
+async function saveSettings(body:unknown, credentials?:z.infer<typeof credentialSchema>) {
+  return db.transaction(async tx=>{
+  await tx.execute(sql`SELECT id FROM ty_settings WHERE id=1 FOR UPDATE`);
+  const patch:Partial<TySettings>=settingsSchema.parse(body);
+  const old=await settings(tx), next={...old,...patch};
   if (cents(next.minPrice)<=0n || cents(next.maxPrice)<cents(next.minPrice)) throw new TyError("Güvenli fiyat sınırları geçersiz.");
   if (next.publicBaseUrl) {
     const url=await publicHttps(next.publicBaseUrl);
     if (url.pathname!=="/" || url.search || url.hash) throw new TyError("Mağaza adresi yalnızca HTTPS alan adı olmalı.");
   }
+  if (next.publicBaseUrl!==old.publicBaseUrl) {
+    patch.webhookRegisteredAt=null;
+    next.webhookRegisteredAt=null;
+  }
   const identityChanged=next.environment!==old.environment || next.sellerId!==old.sellerId;
   if (identityChanged) {
     if (old.enabled) throw new TyError("Mağaza veya ortam değiştirmeden önce aktarımı durdurun.");
     const [r]=await rows(sql`SELECT EXISTS(SELECT 1 FROM ty_listings WHERE remote_identity IS NOT NULL)
-      OR EXISTS(SELECT 1 FROM ty_jobs) AS used`);
+      OR EXISTS(SELECT 1 FROM ty_jobs) AS used`,tx);
     if (r.used) throw new TyError("Bu bağlantı mağazaya bağlı kayıtlar içeriyor. Ortamı sessizce değiştirmek güvenli değil.");
-    Object.assign(patch,{connectionCheckedAt:null,catalogCheckedAt:null,baselineAt:null,lastOrderSyncAt:null,enabled:false,autoStock:false,autoPrice:false});
-    await db.execute(sql`DELETE FROM ty_remote`);
+    Object.assign(patch,{connectionCheckedAt:null,catalogCheckedAt:null,baselineAt:null,lastOrderSyncAt:null,enabled:false,autoStock:false,autoPrice:false,webhookRegisteredAt:null,shipmentAddressId:null,returningAddressId:null,brandId:null});
+    await tx.execute(sql`DELETE FROM ty_remote`);
+    await tx.execute(sql`DELETE FROM ty_reference WHERE split_part(key,':',3)='addresses'`);
   }
-  if (next.enabled) {
+  if (credentials) {
+    const [stored]=await rows(sql`SELECT secret_config FROM ty_settings WHERE id=1`,tx);
+    let value:StoredTrendyolCredentials={};
+    try { value=stored.secret_config?decryptCredentials(stored.secret_config):{}; }
+    catch (error) { if (!credentials.apiKey || !credentials.apiSecret) throw error; }
+    if (credentials.apiKey && credentials.apiSecret) {
+      value.apiKey=credentials.apiKey;
+      value.apiSecret=credentials.apiSecret;
+      Object.assign(patch,{connectionCheckedAt:null,catalogCheckedAt:null,lastError:null,enabled:false,autoStock:false,autoPrice:false});
+      await tx.execute(sql`DELETE FROM ty_reference WHERE split_part(key,':',3)='addresses'`);
+    } else if (!old.credentialsPresent) {
+      throw new TyError("API Key ve API Secret alanlarının ikisini de doldurun.");
+    }
+    if (!value.webhookKey && (!process.env.TRENDYOL_WEBHOOK_KEY || process.env.TRENDYOL_WEBHOOK_KEY.length<32)) value.webhookKey=randomBytes(32).toString("hex");
+    await tx.execute(sql`UPDATE ty_settings SET secret_config=${encryptCredentials(value)} WHERE id=1`);
+  }
+  if (next.enabled && !credentials) {
     assertReady(next);
     if (!next.catalogCheckedAt || !next.baselineAt || !next.stockOwnershipConfirmed) throw new TyError("Katalog kontrolünü, stok sahipliğini ve stok başlangıcını tamamlayın.");
-    if (next.autoStock && !next.webhookKeyPresent) throw new TyError("Otomatik stok için TRENDYOL_WEBHOOK_KEY tanımlayın.");
+    if (next.autoStock && (!next.webhookKeyPresent || !next.webhookRegisteredAt)) throw new TyError("Otomatik stok için önce bildirim bağlantısını kaydedin.");
   }
-  const result=await patchSettings(patch);
+  const result=await patchSettings(patch,tx);
   if (next.enabled && (!old.enabled || next.autoPrice!==old.autoPrice || next.autoStock!==old.autoStock || next.safetyStock!==old.safetyStock || next.maxStock!==old.maxStock)) {
-    await db.execute(sql`INSERT INTO ty_dirty(product_id) SELECT product_id FROM ty_products ON CONFLICT(product_id) DO UPDATE SET changed_at=clock_timestamp()`);
+    await tx.execute(sql`INSERT INTO ty_dirty(product_id) SELECT product_id FROM ty_products ON CONFLICT(product_id) DO UPDATE SET changed_at=clock_timestamp()`);
   }
   return result;
+  });
 }
 export function registerTrendyolRoutes(app:Express,requireAdmin:RequestHandler) {
   const router=Router();
   router.use(requireAdmin);
+  router.use((_req,res,next)=>{res.setHeader("Cache-Control","no-store");next();});
   router.get("/",safe(async(_req,res)=>res.json(await dashboard())));
   router.put("/settings",safe(async(req,res)=>res.json(await saveSettings(req.body))));
+  router.put("/credentials",safe(async(req,res)=>{
+    const input=credentialSchema.parse(req.body);
+    res.json(await saveSettings({sellerId:input.sellerId,environment:input.environment},input));
+  }));
   router.post("/connection",safe(async(_req,res)=>{
-    const addresses=await reference("addresses",0,0,0,"",true);
-    if (!addresses.items.length) throw new TyError("Mağazanın iade ve sevkiyat adresleri henüz hazır değil.");
-    const checkedAt=new Date().toISOString(); await patchSettings({connectionCheckedAt:checkedAt,lastError:null});
-    res.json({success:true,checkedAt});
+    const result=await db.transaction(async tx=>{
+      // Serialize credential changes with verification so an old success cannot approve new keys.
+      await tx.execute(sql`SELECT id FROM ty_settings WHERE id=1 FOR UPDATE`);
+      try {
+        const addresses=await reference("addresses",0,0,0,"",true);
+        const checkedAt=new Date().toISOString();
+        await patchSettings({connectionCheckedAt:checkedAt,lastError:null},tx);
+        return {success:true,checkedAt,addresses:addresses.items};
+      } catch (error) {
+        const message=error instanceof TyError?error.message:"Bağlantı doğrulanamadı. Tekrar deneyin.";
+        await patchSettings({connectionCheckedAt:null,lastError:message},tx);
+        return {error};
+      }
+    });
+    if ("error" in result) throw result.error;
+    res.json(result);
   }));
   router.post("/catalog",safe(async(_req,res)=>res.json(await discoverCatalog())));
   router.get("/remote",safe(async(req,res)=>{
@@ -96,7 +147,7 @@ export function registerTrendyolRoutes(app:Express,requireAdmin:RequestHandler) 
   router.get("/reference",safe(async(req,res)=>{
     const kind=z.enum(["categories","brands","addresses","attributes","values"]).parse(req.query.kind);
     const number=(n:unknown)=>z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).parse(n || 0);
-    res.json(await reference(kind,number(req.query.categoryId),number(req.query.attributeId),number(req.query.page),z.string().max(100).parse(req.query.search || "")));
+    res.json(await reference(kind,number(req.query.categoryId),number(req.query.attributeId),number(req.query.page),z.string().max(100).parse(req.query.search || ""),req.query.force==="true"));
   }));
   router.put("/mappings/:categoryId",safe(async(req,res)=>{
     const mapping=mappingSchema.parse(req.body);
@@ -207,7 +258,8 @@ export function registerTrendyolRoutes(app:Express,requireAdmin:RequestHandler) 
   }));
   router.post("/webhook",safe(async(_req,res)=>{
     const s=await settings(); assertReady(s);
-    if (!process.env.TRENDYOL_WEBHOOK_KEY || process.env.TRENDYOL_WEBHOOK_KEY.length<32) throw new TyError("Sunucuda en az 32 karakterli TRENDYOL_WEBHOOK_KEY tanımlayın.");
+    const {webhookKey}=await loadCredentials();
+    if (!webhookKey || webhookKey.length<32) throw new TyError("Önce 1. adımdaki bağlantı bilgilerini kaydedin. Bildirim anahtarı otomatik hazırlanır.");
     const url=new URL("/api/marketplace/events",(await publicHttps(s.publicBaseUrl)).origin).toString();
     if (/trendyol|dolap|localhost/i.test(url)) throw new TyError("Bildirim adresi Trendyol, Dolap veya Localhost içeremez.");
     const client=new TrendyolClient(s), path=`/webhook/sellers/${s.sellerId}/webhooks`;
@@ -215,7 +267,11 @@ export function registerTrendyolRoutes(app:Express,requireAdmin:RequestHandler) 
     const list=Array.isArray(existing)?existing:existing.webhooks || existing.content;
     if (!Array.isArray(list)) throw new TyError("Mevcut webhook kayıtları doğrulanamadı.",502);
     const found=list.find((v:any)=>v.url===url);
-    if (!found) await client.request(path,"POST",{url,authenticationType:"API_KEY",apiKey:process.env.TRENDYOL_WEBHOOK_KEY,subscribedStatuses:[]});
+    const registrationHash=createHash("sha256").update(`${url}:${webhookKey}`).digest("hex");
+    const [stored]=await rows(sql`SELECT config->>'webhookRegistrationHash' AS hash FROM ty_settings WHERE id=1`);
+    if (found && stored.hash!==registrationHash) throw new TyError("Bu adres için Trendyol'da eski bir bildirim kaydı var. Eski kaydı Trendyol'dan kaldırıp yeniden kaydedin. Mevcut kaydın anahtarı doğrulanamadı.",409);
+    if (!found) await client.request(path,"POST",{url,authenticationType:"API_KEY",apiKey:webhookKey,subscribedStatuses:[]});
+    await db.execute(sql`UPDATE ty_settings SET config=config || ${json({webhookRegisteredAt:new Date().toISOString(),webhookRegistrationHash:registrationHash})}::jsonb WHERE id=1`);
     res.json({success:true});
   }));
   router.post("/sync",safe(async(_req,res)=>{
@@ -237,7 +293,7 @@ export function registerTrendyolRoutes(app:Express,requireAdmin:RequestHandler) 
   }));
   app.use("/api/admin/trendyol",router);
   app.post("/api/marketplace/events",safe(async(req,res)=>{
-    const expected=process.env.TRENDYOL_WEBHOOK_KEY;
+    const {webhookKey:expected}=await loadCredentials();
     if (!expected || expected.length<32) return res.status(503).json({error:"Bildirim alıcısı hazır değil."});
     const hash=(v:string)=>createHash("sha256").update(v).digest();
     if (!timingSafeEqual(hash(req.get("x-api-key") || ""),hash(expected))) return res.status(401).json({error:"Yetkisiz bildirim."});

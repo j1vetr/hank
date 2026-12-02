@@ -2,14 +2,14 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { TyError } from "./domain";
 import type { TySettings } from "../../shared/trendyol";
+import { requireApiCredentials } from "./credentials";
 
 export type TyTransport = (url: string, init: RequestInit) => Promise<Response>;
 export class TrendyolClient {
   constructor(public settings: TySettings, private transport: TyTransport = fetch) {}
   async request(path: string, method = "GET", body?: unknown): Promise<any> {
     if (!/^\d+$/.test(this.settings.sellerId)) throw new TyError("Geçerli Trendyol satıcı numarası gerekli.");
-    const key = process.env.TRENDYOL_API_KEY, secret = process.env.TRENDYOL_API_SECRET;
-    if (!key || !secret) throw new TyError("Sunucuda TRENDYOL_API_KEY ve TRENDYOL_API_SECRET tanımlanmalı.", 409);
+    const { apiKey: key, apiSecret: secret } = await requireApiCredentials(this.settings);
     const group = path.startsWith("/order") ? "orders" : method === "GET" ? "read" : path.startsWith("/inventory") ? "inventory" : "write";
     // Conservative grouped limits, shared by every process and all endpoints.
     const limit = group === "orders" ? 20 : group === "read" ? 120 : 60;

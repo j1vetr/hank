@@ -2,19 +2,20 @@ import { sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { defaults, channelPrice, TyError } from "./domain";
 import type { TyDashboard, TySettings, TyMapping, TyRule, TyProduct } from "../../shared/trendyol";
+import { credentialStatus } from "./credentials";
 
 export const json = (value: unknown) => JSON.stringify(value);
 export async function rows<T = any>(statement: SQL, executor: Pick<typeof db, "execute"> = db): Promise<T[]> {
   return (await executor.execute(statement)).rows as T[];
 }
-export async function settings(): Promise<TySettings> {
-  const [r] = await rows(sql`SELECT config FROM ty_settings WHERE id=1`);
-  return { ...defaults, ...r.config, credentialsPresent: !!(process.env.TRENDYOL_API_KEY && process.env.TRENDYOL_API_SECRET), webhookKeyPresent: !!process.env.TRENDYOL_WEBHOOK_KEY };
+export async function settings(executor: Pick<typeof db, "execute"> = db): Promise<TySettings> {
+  const [r] = await rows(sql`SELECT config,secret_config FROM ty_settings WHERE id=1`, executor);
+  return { ...defaults, ...r.config, ...credentialStatus(r.secret_config) };
 }
-export async function patchSettings(patch: Partial<TySettings>) {
-  const { credentialsPresent, webhookKeyPresent, ...safe } = patch;
-  await db.execute(sql`UPDATE ty_settings SET config=config || ${json(safe)}::jsonb WHERE id=1`);
-  return settings();
+export async function patchSettings(patch: Partial<TySettings>, executor: Pick<typeof db, "execute"> = db) {
+  const { credentialsPresent, webhookKeyPresent, credentialsSource, credentialStorageReady, credentialsError, ...safe } = patch;
+  await executor.execute(sql`UPDATE ty_settings SET config=config || ${json(safe)}::jsonb WHERE id=1`);
+  return settings(executor);
 }
 export async function identities() {
   await db.execute(sql`INSERT INTO ty_products(product_id) SELECT id FROM products ON CONFLICT DO NOTHING`);
@@ -61,7 +62,7 @@ export async function dashboard(): Promise<TyDashboard> {
   return { settings:s, products, categories, mappings:ms, rules:rs, jobs };
 }
 export function assertReady(s: TySettings, writing = false) {
-  if (!s.credentialsPresent) throw new TyError("Trendyol API bilgileri sunucuda tanımlı değil.", 409);
+  if (!s.credentialsPresent) throw new TyError(s.credentialsError || "Trendyol API bilgileri eksik. Ayarlar bölümündeki 1. adımı tamamlayın.", 409);
   if (!s.connectionCheckedAt) throw new TyError("Önce bağlantıyı doğrulayın.", 409);
   if (writing && (!s.enabled || !s.catalogCheckedAt)) throw new TyError("Kataloğu kontrol edip aktarımı Ayarlar bölümünden açın.", 409);
 }
