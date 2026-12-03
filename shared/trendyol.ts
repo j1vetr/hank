@@ -82,6 +82,8 @@ export interface TyProduct {
   errors: string[];
   syncError?: string | null;
   variants: TyVariant[];
+  availableSizes?: string[];
+  availableColors?: { name: string; hex: string }[];
   categoryId: string | null;
   modelId: string;
   priceLocked: boolean;

@@ -140,6 +140,41 @@ try {
   await call("/connection", "POST");
   // Existing provider registration cannot be silently reused after losing its authentication key.
   assert.equal((await call("/webhook", "POST")).response.status, 409); checks++;
+  // Real mapping route and dashboard in the isolated schema, using cached provider fixtures.
+  const [category] = await rows(sql`INSERT INTO categories(name,slug) VALUES('Fixture Shirts','fixture-shirts') RETURNING id`);
+  const [product] = await rows(sql`INSERT INTO products(name,slug,base_price,category_id,available_sizes,available_colors)
+    VALUES('Fixture Shirt','fixture-shirt','1000',${category.id},'["M","L"]','[{"name":"Siyah","hex":"#000000"}]') RETURNING id`);
+  await db.execute(sql`INSERT INTO product_variants(product_id,sku,size,color,price,stock) VALUES(${product.id},'203-M','M','Siyah','1000',2)`);
+  const cache = async (key: string, data: unknown) => db.execute(sql`
+    INSERT INTO ty_reference(key,value) VALUES(${`production:123:${key}`},${JSON.stringify(data)}::jsonb)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+  await cache("categories:0:0:0:", { items: [{ id: 11, name: "Giyim / Tişört" }] });
+  await cache("attributes:11:0:0:", { items: [
+    { attribute: { id: 293, name: "Beden" }, required: true, varianter: true },
+    { attribute: { id: 47, name: "Renk" }, required: true, slicer: true },
+  ] });
+  const mapping = {
+    localCategoryId: category.id, categoryId: 11, categoryName: "Untrusted name", attributes: [],
+    sizeAttributeId: 293, colorAttributeId: 47,
+    sizeValues: { M: { attributeId: 293, attributeValueIds: [1] }, L: { attributeId: 293, attributeValueIds: [2] } },
+    colorValues: { Siyah: { attributeId: 47, attributeValueIds: [5] } },
+  };
+  assert.equal((await call(`/mappings/${category.id}`, "PUT", mapping, false)).response.status, 401); checks++;
+  const result = await call(`/mappings/${category.id}`, "PUT", mapping);
+  assert.equal(result.response.status, 200);
+  assert.equal(result.data.categoryName, "Giyim / Tişört");
+  assert.equal((await rows(sql`SELECT count(*)::int AS n FROM ty_dirty WHERE product_id=${product.id}`))[0].n, 1); checks++;
+  const listed = await call("/");
+  const savedProduct = listed.data.products.find((item: any) => item.id === product.id);
+  assert.deepEqual(savedProduct.availableSizes, ["M", "L"]);
+  assert.deepEqual(savedProduct.availableColors, [{ name: "Siyah", hex: "#000000" }]);
+  assert.equal(savedProduct.variants[0].color, "Siyah");
+  assert.equal(savedProduct.categoryId, category.id); checks++;
+  const invalid = structuredClone(mapping);
+  invalid.sizeValues.M.attributeId = 47;
+  assert.equal((await call(`/mappings/${category.id}`, "PUT", invalid)).response.status, 400);
+  assert.deepEqual((await rows(sql`SELECT config FROM ty_mappings WHERE local_category_id=${category.id}`))[0].config.sizeValues.M.attributeValueIds, [1]); checks++;
+  assert.equal((await call("/mappings/missing", "PUT", { ...mapping, localCategoryId: "missing" })).response.status, 400); checks++;
   console.log(`Passed ${checks} isolated Trendyol setup checks. No live marketplace writes.`);
 } catch (error) {
   console.error(error);

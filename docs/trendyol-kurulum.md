@@ -81,8 +81,13 @@ Panelden kaydettiğiniz API bilgileri için yeniden başlatma gerekmez.
 5. Mevcut ilanları, **Uzak Katalog** bölümünden gerçek barkodlarını seçerek yerel
    bedenlere bağlayın. İsim veya değiştirilebilir stok koduyla otomatik eşleştirme yoktur.
 6. HANK markasının gerçek kaydını, KDV ve gönderim adreslerini seçin.
-7. Kategorileri Trendyol'un en alt kategorilerine eşleştirin. Zorunlu özellik,
-   beden ve renk değerlerini Trendyol listesinden tamamlayın. Bilinmeyen kumaş,
+7. **Eşleştirmeler** sekmesinde önce HANK kategorisini seçin. Trendyol kategori
+   listesi bağlantı doğrulandıktan sonra otomatik yüklenir. Kategori yolunda arama
+   yapıp uygun en alt kategoriyi manuel seçin. Yerel beden ve renklerin her biri
+   için Trendyol karşılığını seçip **Eşleştirmeyi Kaydet** düğmesine basın.
+   Bu kayıt site kategorilerini değiştirmez ve kendi başına ürün yayınlamaz.
+   Üründe tanımlı beden ve renkler de listelenir, bu listeler yeni stok varyantı oluşturmaz.
+   Zorunlu özellikleri Trendyol listesinden tamamlayın. Bilinmeyen kumaş,
    cinsiyet veya menşei tahmin edilmez.
 8. Fiyat kurallarını önizleyip onaylayın. Öncelik ürün, kategori ve genel
    şeklindedir. Aynı kapsamda büyük öncelik değeri kazanır. Eşit öncelik çakışması

@@ -25,7 +25,7 @@ export async function dashboard(): Promise<TyDashboard> {
   await identities();
   const [s, catalog, categories, mappings, rules, jobs] = await Promise.all([
     settings(),
-    rows(sql`SELECT p.id,p.name,p.sku,p.base_price,p.images,p.description,p.is_active,p.category_id,
+    rows(sql`SELECT p.id,p.name,p.sku,p.base_price,p.images,p.description,p.is_active,p.category_id,p.available_sizes,p.available_colors,
       t.model_id,t.config,(SELECT d.last_error FROM ty_dirty d WHERE d.product_id=p.id) AS sync_error,
       ARRAY(SELECT category_id FROM product_categories WHERE product_id=p.id) AS category_ids,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -53,7 +53,9 @@ export async function dashboard(): Promise<TyDashboard> {
     try { const v = channelPrice(String(p.base_price), ids, p.id, rs, s); price=v.price; ruleName=v.ruleName; } catch(e) { errors.push((e as Error).message); }
     return {
       id:p.id, name:p.name, sku:p.sku, basePrice:String(p.base_price), images:p.images || [], categoryIds:ids,
-      channelPrice:price, ruleName, errors, syncError:p.sync_error, variants:p.variants, categoryId:chosen?.localCategoryId || null,
+      channelPrice:price, ruleName, errors, syncError:p.sync_error, variants:p.variants,
+      availableSizes:p.available_sizes || [],availableColors:p.available_colors || [],
+      categoryId:chosen?.localCategoryId || null,
       modelId:p.model_id, title:p.config.title || null, description:p.config.description || null,
       priceLocked:!!p.config.priceLocked, stockLocked:!!p.config.stockLocked, disconnected:!!p.config.disconnected,
       active:p.is_active,sourceDescription:p.description || "",

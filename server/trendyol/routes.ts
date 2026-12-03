@@ -14,6 +14,7 @@ import { enqueue, scanChanges, workerTick } from "./worker";
 import { persistStockEvents, pollOrders } from "./inventory";
 import { decryptCredentials, encryptCredentials, type StoredTrendyolCredentials } from "./credentialCrypto";
 import { loadCredentials } from "./credentials";
+import { validateMapping } from "./mappingValidation";
 import type { TySettings } from "../../shared/trendyol";
 
 const decimal=z.string().regex(/^-?\d{1,10}(\.\d{1,2})?$/);
@@ -155,16 +156,16 @@ export function registerTrendyolRoutes(app:Express,requireAdmin:RequestHandler) 
     const leaf=(await reference("categories")).items.find(c=>c.id===mapping.categoryId);
     if (!leaf) throw new TyError("Trendyol'da en alt kategori seçilmeli.");
     const metadata=(await reference("attributes",mapping.categoryId)).items;
-    if (mapping.sizeAttributeId && !metadata.find(m=>m.attribute.id===mapping.sizeAttributeId)?.varianter) throw new TyError("Beden için kategorinin varyant özelliğini seçin.");
-    if (mapping.colorAttributeId && !metadata.find(m=>m.attribute.id===mapping.colorAttributeId)?.slicer) throw new TyError("Renk için kategorinin renk ayırıcı özelliğini seçin.");
-    if (mapping.sizeAttributeId===mapping.colorAttributeId && mapping.sizeAttributeId) throw new TyError("Beden ve renk aynı özellik olamaz.");
-    for (const a of Object.values(mapping.sizeValues)) if (a.attributeId!==mapping.sizeAttributeId) throw new TyError("Beden değerinin özellik kimliği uyuşmuyor.");
-    for (const a of Object.values(mapping.colorValues)) if (a.attributeId!==mapping.colorAttributeId) throw new TyError("Renk değerinin özellik kimliği uyuşmuyor.");
+    validateMapping(mapping,metadata);
     mapping.categoryName=leaf.name;
-    await db.execute(sql`INSERT INTO ty_mappings(local_category_id,config) VALUES(${mapping.localCategoryId},${json(mapping)}::jsonb) ON CONFLICT(local_category_id) DO UPDATE SET config=excluded.config`);
-    await db.execute(sql`INSERT INTO ty_dirty(product_id) SELECT p.id FROM products p WHERE p.category_id=${mapping.localCategoryId}
-      OR EXISTS(SELECT 1 FROM product_categories c WHERE c.product_id=p.id AND c.category_id=${mapping.localCategoryId})
-      ON CONFLICT(product_id) DO UPDATE SET changed_at=clock_timestamp()`);
+    await db.transaction(async tx=>{
+      const [local]=await rows(sql`SELECT id FROM categories WHERE id=${mapping.localCategoryId}`,tx);
+      if (!local) throw new TyError("Seçilen HANK kategorisi bulunamadı.");
+      await tx.execute(sql`INSERT INTO ty_mappings(local_category_id,config) VALUES(${mapping.localCategoryId},${json(mapping)}::jsonb) ON CONFLICT(local_category_id) DO UPDATE SET config=excluded.config`);
+      await tx.execute(sql`INSERT INTO ty_dirty(product_id) SELECT p.id FROM products p WHERE p.category_id=${mapping.localCategoryId}
+        OR EXISTS(SELECT 1 FROM product_categories c WHERE c.product_id=p.id AND c.category_id=${mapping.localCategoryId})
+        ON CONFLICT(product_id) DO UPDATE SET changed_at=clock_timestamp()`);
+    });
     res.json(mapping);
   }));
   router.patch("/products/:id",safe(async(req,res)=>{

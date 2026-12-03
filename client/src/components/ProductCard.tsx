@@ -105,7 +105,7 @@ export const ProductCard = memo(function ProductCard({ product }: ProductCardPro
               <motion.img
                 src={mainImage}
                 alt={product.name}
-                className="w-full h-full object-cover"
+                className={`w-full h-full object-cover ${isOutOfStock ? 'blur-[1px]' : ''}`}
                 loading="lazy"
                 decoding="async"
                 animate={{ scale: isHovered ? 1.08 : 1 }}
@@ -153,12 +153,14 @@ export const ProductCard = memo(function ProductCard({ product }: ProductCardPro
               )}
 
               {isOutOfStock && (
-                <span
-                  data-testid={`badge-out-of-stock-${product.id}`}
-                  className="absolute bottom-2 right-2 sm:bottom-[4.25rem] z-10 rounded border border-red-400/50 bg-zinc-950/90 px-2 py-1 text-[9px] font-black tracking-[0.12em] text-red-100 shadow-sm"
-                >
-                  STOKTA YOK
-                </span>
+                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+                  <span
+                    data-testid={`badge-out-of-stock-${product.id}`}
+                    className="rounded border border-white/35 bg-zinc-950/40 px-3 py-1.5 text-[10px] font-black tracking-[0.12em] text-white shadow-sm sm:px-4 sm:py-2 sm:text-xs"
+                  >
+                    STOKTA YOK
+                  </span>
+                </div>
               )}
 
               <motion.button

@@ -59,6 +59,27 @@ try {
     else await expect(badge).toHaveText("STOKTA YOK");
   }
   const soldCard = page.getByTestId(`card-product-${ids[0]}`);
+  async function expectCenteredBadge() {
+    const badge = soldCard.getByTestId(`badge-out-of-stock-${ids[0]}`);
+    await expect(badge).toBeVisible();
+    // Measure both in one animation frame while the card entrance/hover can move.
+    const offset = await soldCard.evaluate(card => {
+      const image = card.querySelector("img")!;
+      const box = image.parentElement!.getBoundingClientRect();
+      const label = card.querySelector('[data-testid^="badge-out-of-stock-"]')!.getBoundingClientRect();
+      return {
+        x: Math.abs(label.x + label.width / 2 - box.x - box.width / 2),
+        y: Math.abs(label.y + label.height / 2 - box.y - box.height / 2),
+      };
+    });
+    expect(offset.x).toBeLessThan(2);
+    expect(offset.y).toBeLessThan(2);
+    const filter = await soldCard.getByTestId(`img-product-${ids[0]}`).evaluate(image => getComputedStyle(image).filter);
+    expect(filter).toMatch(/blur\(/);
+    expect(await badge.evaluate(label => getComputedStyle(label).filter)).toBe("none");
+  }
+  await expectCenteredBadge();
+  expect(await page.getByTestId(`img-product-${ids[1]}`).evaluate(image => getComputedStyle(image).filter)).toBe("none");
   await soldCard.hover();
   const badgeRect = await soldCard.getByTestId(`badge-out-of-stock-${ids[0]}`).boundingBox();
   const quickRect = await soldCard.getByTestId(`button-quick-view-${ids[0]}`).boundingBox();
@@ -70,6 +91,7 @@ try {
     await soldCard.scrollIntoViewIfNeeded();
     const badge = soldCard.getByTestId(`badge-out-of-stock-${ids[0]}`);
     await expect(badge).toBeVisible();
+    await expectCenteredBadge();
     const rect = await badge.boundingBox();
     expect(rect!.x).toBeGreaterThanOrEqual(0);
     expect(rect!.x + rect!.width).toBeLessThanOrEqual(width);
@@ -77,7 +99,7 @@ try {
     await page.screenshot({ path: `generated-artifacts/stock-badge-${width}.jpg` });
   }
   expect(errors).toEqual([]);
-  console.log("PASS real inventory totals, mixed sizes, inactive variants, empty variants, STOKTA YOK badges, Quick View separation and 1280/390/320px.");
+  console.log("PASS real inventory totals, mixed sizes, inactive/empty variants, centered STOKTA YOK labels, image-only blur, Quick View separation and 1280/390/320px.");
 } finally {
   await browser.close();
   for (const id of ids) {
