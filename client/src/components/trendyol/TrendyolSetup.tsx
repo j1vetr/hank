@@ -512,6 +512,7 @@ export function TrendyolSetup({ dashboard, refresh }: { dashboard: TyDashboard; 
               <div className="min-w-0"><p className="text-xs font-semibold text-white">Kurulumu tek tuşla tamamla</p><p className="mt-1 text-[11px] leading-5 text-zinc-400">Eksik adımları sırayla yapar: katalog kontrolü, stok sahipliği, stok başlangıcı, entegrasyonu açma, sipariş takibi. Ürün göndermez.</p></div>
               <Button variant="primary" onClick={() => void completeSetup()} disabled={!canOperate || !connectionVerified || !addressesReady}><CheckCircle2 size={14} />{busy === "complete" ? "Kuruluyor" : "Kurulumu tamamla"}</Button>
             </div>
+            {(busy === "complete" || message) && <div className="mt-3"><Notice tone={busy === "complete" ? "neutral" : messageTone}>{busy === "complete" ? "Kurulum yapılıyor, lütfen bekleyin." : message}</Notice></div>}
             {settings.lastError && <div className="mt-3"><Notice tone="error">Son sunucu hatası: {settings.lastError}</Notice></div>}
             <div className="mt-4 flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0"><p className="text-xs font-semibold text-zinc-200">Canlı işlemler ayrı ayrı başlatılır</p><p className="mt-1 text-[11px] leading-5 text-zinc-500">Katalog kontrolü ürün içe aktarmaz. Senkronizasyon için stok başlangıcı ve sahiplik onayı gerekir.</p></div>
