@@ -22,6 +22,12 @@ export function validateMapping(mapping: TyMapping, metadata: Metadata[]) {
   if (mapping.sizeAttributeId && mapping.sizeAttributeId === mapping.colorAttributeId) {
     throw new TyError("Beden ve renk aynı özellik olamaz.");
   }
+  const webId = mapping.webColorAttributeId || null;
+  const webValues = mapping.webColorValues || {};
+  if (webId && (!byId.has(webId) || webId === mapping.sizeAttributeId || webId === mapping.colorAttributeId)) {
+    throw new TyError("Web Color özelliği bu Trendyol kategorisine ait değil.");
+  }
+  if (!webId && Object.keys(webValues).length) throw new TyError("Web Color özelliğini seçin.");
   function validateValue(value: TyAttribute) {
     const meta = byId.get(value.attributeId);
     if (!meta) throw new TyError("Seçilen özellik Trendyol kategorisine ait değil.");
@@ -41,11 +47,12 @@ export function validateMapping(mapping: TyMapping, metadata: Metadata[]) {
     if (generic.has(value.attributeId)) throw new TyError("Aynı özellik birden fazla kez tanımlanamaz.");
     generic.add(value.attributeId);
     // Older screens also stored dimension defaults. Per-variant mappings take precedence.
-    if (value.attributeId !== mapping.sizeAttributeId && value.attributeId !== mapping.colorAttributeId) validateValue(value);
+    if (value.attributeId !== mapping.sizeAttributeId && value.attributeId !== mapping.colorAttributeId && value.attributeId !== webId) validateValue(value);
   }
   for (const [attributeId, values, label] of [
     [mapping.sizeAttributeId, mapping.sizeValues, "Beden"],
     [mapping.colorAttributeId, mapping.colorValues, "Renk"],
+    [webId, webValues, "Web Color"],
   ] as const) {
     if (Object.keys(values).length && !attributeId) throw new TyError(`${label} özelliğini seçin.`);
     for (const [name, value] of Object.entries(values)) {
@@ -60,6 +67,8 @@ export function validateMapping(mapping: TyMapping, metadata: Metadata[]) {
       if (!Object.keys(mapping.sizeValues).length) throw new TyError("Zorunlu beden değerlerini eşleştirin.");
     } else if (meta.attribute.id === mapping.colorAttributeId) {
       if (!Object.keys(mapping.colorValues).length) throw new TyError("Zorunlu renk değerlerini eşleştirin.");
+    } else if (meta.attribute.id === webId) {
+      if (!Object.keys(webValues).length) throw new TyError("Zorunlu Web Color değerlerini eşleştirin.");
     } else if (!generic.has(meta.attribute.id)) {
       throw new TyError(`Zorunlu özellik eksik: ${meta.attribute.name}`);
     }

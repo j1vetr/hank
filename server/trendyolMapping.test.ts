@@ -62,3 +62,14 @@ test("ambiguous and duplicate selections are rejected", () => {
   duplicate.attributes.push(duplicate.attributes[0]);
   assert.throws(() => validateMapping(duplicate, metadata), /birden fazla/);
 });
+
+test("Web Color is mapped per local color and required when the category demands it", () => {
+  const meta = [...metadata, { attribute: { id: 348, name: "Web Color" }, required: true }];
+  const value = mapping();
+  assert.throws(() => validateMapping(value, meta), /Web Color/);
+  value.webColorAttributeId = 348;
+  value.webColorValues = { Siyah: { attributeId: 348, attributeValueIds: [7] } };
+  assert.doesNotThrow(() => validateMapping(value, meta));
+  value.webColorValues.Siyah.attributeId = 47;
+  assert.throws(() => validateMapping(value, meta), /kimliği/);
+});

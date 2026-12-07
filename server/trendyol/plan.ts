@@ -78,7 +78,13 @@ export async function validateAttributes(categoryId: number, values: TyAttribute
   return metadata;
 }
 export function variantAttributes(mapping:TyMapping,size:string|null,color:string|null) {
-  const attrs=[...mapping.attributes.filter(a=>a.attributeId!==mapping.sizeAttributeId && a.attributeId!==mapping.colorAttributeId)];
+  const webId=mapping.webColorAttributeId || null;
+  const attrs=[...mapping.attributes.filter(a=>a.attributeId!==mapping.sizeAttributeId && a.attributeId!==mapping.colorAttributeId && a.attributeId!==webId)];
+  if (webId) {
+    const web=mapping.webColorValues?.[color || ""];
+    if (!web) throw new TyError(`Web Color eşleştirmesi eksik: ${color || "Tanımsız"}`);
+    attrs.push(web);
+  }
   for (const [attributeId,entries,key,label] of [
     [mapping.sizeAttributeId,mapping.sizeValues,size,"Beden"],
     [mapping.colorAttributeId,mapping.colorValues,color,"Renk"],

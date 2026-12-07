@@ -28,6 +28,7 @@ const mappingSchema=z.object({
   localCategoryId:id,categoryId:z.number().int().positive(),categoryName:z.string().max(1000),
   attributes:z.array(attribute).max(100),sizeAttributeId:z.number().int().positive().nullable(),colorAttributeId:z.number().int().positive().nullable(),
   sizeValues:z.record(attribute),colorValues:z.record(attribute),
+  webColorAttributeId:z.number().int().positive().nullable().optional(),webColorValues:z.record(attribute).optional(),
 });
 const settingsSchema=z.object({
   environment:z.enum(["stage","production"]).optional(),sellerId:z.string().regex(/^\d*$/).max(30).optional(),

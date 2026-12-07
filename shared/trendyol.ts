@@ -14,6 +14,9 @@ export interface TyMapping {
   colorAttributeId: number | null;
   sizeValues: Record<string, TyAttribute>;
   colorValues: Record<string, TyAttribute>;
+  /** Trendyol's color group ("Web Color") is chosen per local color, not once per category. */
+  webColorAttributeId?: number | null;
+  webColorValues?: Record<string, TyAttribute>;
 }
 export interface TyRule {
   id: string;

@@ -112,7 +112,12 @@ export function MappingsSection({ dashboard, refresh }: { dashboard: TyDashboard
         };
         autoFill(sizes, sizeValues, sizeId);
         autoFill(colors, colorValues, colorId);
-        return { ...current, sizeAttributeId: sizeId, colorAttributeId: colorId, sizeValues, colorValues };
+        const webMeta = response.items.find((item) => /^web\s*color$/i.test(item.attribute.name.trim()) && !item.varianter && !item.slicer);
+        let webId = current.webColorAttributeId || null;
+        const webValues = { ...(current.webColorValues || {}) };
+        if (!webId && webMeta && colors.length > 0) webId = webMeta.attribute.id;
+        if (webId && colors.length > 0) autoFill(colors, webValues, webId);
+        return { ...current, sizeAttributeId: sizeId, colorAttributeId: colorId, sizeValues, colorValues, ...(webId ? { webColorAttributeId: webId, webColorValues: webValues } : {}) };
       });
     } catch (error) {
       if (request !== attributeRequest.current) return;
@@ -228,6 +233,8 @@ export function MappingsSection({ dashboard, refresh }: { dashboard: TyDashboard
   const selectedRemoteFilteredOut = !!mapping?.categoryId && !!selectedRemote && !filteredRemoteCategories.some((item) => item.id === selectedRemote.id);
   const savedRemoteName = mapping?.categoryName || (mapping?.categoryId ? `Trendyol kategori ID ${mapping.categoryId}` : "");
   const roleIds = new Set([sizes.length ? mapping?.sizeAttributeId : null, colors.length ? mapping?.colorAttributeId : null].filter((id): id is number => !!id));
+  const webId = colors.length > 0 ? mapping?.webColorAttributeId || null : null;
+  if (webId) roleIds.add(webId);
   const genericAttributes = attributes.filter((item) => !roleIds.has(item.attribute.id));
   const missingRequired = genericAttributes.filter((item) => item.required && !mapping?.attributes.some((value) => value.attributeId === item.attribute.id && (value.attributeValue?.trim() || value.attributeValueIds?.length)));
   const dimensionMissing = (values: string[], entries: Record<string, TyAttribute>, attributeId: number | null) => {
@@ -239,7 +246,7 @@ export function MappingsSection({ dashboard, refresh }: { dashboard: TyDashboard
       return !entry || entry.attributeId !== attributeId || (!entry.attributeValueIds?.length && !(allowCustom && entry.attributeValue?.trim()));
     }).length;
   };
-  const missingDimensions = mapping ? dimensionMissing(sizes, mapping.sizeValues, mapping.sizeAttributeId) + dimensionMissing(colors, mapping.colorValues, mapping.colorAttributeId) : 0;
+  const missingDimensions = mapping ? dimensionMissing(sizes, mapping.sizeValues, mapping.sizeAttributeId) + dimensionMissing(colors, mapping.colorValues, mapping.colorAttributeId) + (webId ? dimensionMissing(colors, mapping.webColorValues || {}, webId) : 0) : 0;
   const dimensionsLoading = referenceState !== "ready" || attributeState === "loading" || attributeState === "error";
   const canSave = !!mapping?.categoryId && referenceState === "ready" && attributeState === "ready" && !busy && missingRequired.length === 0 && missingDimensions === 0;
   const savedMappings = dashboard.categories.map((category) => {
@@ -300,6 +307,7 @@ export function MappingsSection({ dashboard, refresh }: { dashboard: TyDashboard
           </div>
           {sizes.length > 0 && mapping.sizeAttributeId && <DimensionMap title="Beden eşleştirmeleri" role="size" values={sizes} entries={mapping.sizeValues} options={referenceValues[mapping.sizeAttributeId] || []} attributeId={mapping.sizeAttributeId} allowCustom={attributes.find((item) => item.attribute.id === mapping.sizeAttributeId)?.allowCustom || false} dimensionsLoading={dimensionsLoading} busy={busy} onChange={(values) => setMapping({ ...mapping, sizeValues: values })} />}
           {colors.length > 0 && mapping.colorAttributeId && <DimensionMap title="Renk eşleştirmeleri" role="color" values={colors} entries={mapping.colorValues} options={referenceValues[mapping.colorAttributeId] || []} attributeId={mapping.colorAttributeId} allowCustom={attributes.find((item) => item.attribute.id === mapping.colorAttributeId)?.allowCustom || false} dimensionsLoading={dimensionsLoading} busy={busy} onChange={(values) => setMapping({ ...mapping, colorValues: values })} />}
+          {colors.length > 0 && webId && <DimensionMap title="Web Color eşleştirmeleri" role="color" values={colors} entries={mapping.webColorValues || {}} options={referenceValues[webId] || []} attributeId={webId} allowCustom={attributes.find((item) => item.attribute.id === webId)?.allowCustom || false} dimensionsLoading={dimensionsLoading} busy={busy} onChange={(values) => setMapping({ ...mapping, webColorAttributeId: webId, webColorValues: values })} />}
           {sizes.length === 0 && colors.length === 0 && <p className="rounded-lg bg-zinc-900/70 px-3 py-2.5 text-[11px] text-zinc-500">Bu yerel kategoride mevcut beden veya renk yok. Olmayan değerler için eşleştirme oluşturulmaz.</p>}
           {attributeState === "idle" && <p className="text-[11px] text-zinc-500">Trendyol yaprak kategorisi seçilince uygun beden ve renk alanları burada açılır.</p>}
           {attributeState === "loading" && <LoadingRows count={1} />}
