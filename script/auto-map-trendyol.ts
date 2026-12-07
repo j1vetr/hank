@@ -11,6 +11,7 @@ const APPLY = process.argv.includes("--apply");
 const norm = (v: string) => v.trim().toLocaleLowerCase("tr-TR");
 const RULES: Array<[RegExp, number]> = [
   [/aksesuar/, 394],
+  [/build alone/, 3188],
   [/çorap|corap/, 3202],
   [/sweat|hoodie|kapüşon/, 3213],
   [/sıfır kol|atlet/, 3209],
@@ -32,7 +33,7 @@ const FIXED: Record<string, string[]> = {
   "ortam": ["Casual"],
 };
 // Local color names that differ from Trendyol's color group list.
-const WEB_COLOR_ALIAS: Record<string, string> = { antrasit: "Gri", füme: "Gri", lacivert: "Mavi", bordo: "Kırmızı", ekru: "Krem", "açık gri": "Gri", "koyu gri": "Gri" };
+const WEB_COLOR_ALIAS: Record<string, string> = { antrasit: "Gri", füme: "Gri", lacivert: "Lacivert", "çöl grisi": "Gri", kiremit: "Turuncu", bordo: "Kırmızı", ekru: "Krem", "açık gri": "Gri", "koyu gri": "Gri" };
 
 async function values(categoryId: number, attributeId: number) {
   const out: Array<{ id: number; name: string }> = [];
