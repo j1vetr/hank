@@ -14,7 +14,7 @@ const RULES: Array<[RegExp, number]> = [
   [/build alone/, 3188],
   [/çorap|corap/, 3202],
   [/sweat|hoodie|kapüşon/, 3213],
-  [/sıfır kol|atlet/, 3209],
+  [/s[ıi]f[ıi]r kol|atlet/, 3209],
   [/t-?shirt|tişört|özel seri/, 3214],
   [/eşofman/, 3188],
   [/şalvar|pantolon/, 3191],
@@ -51,7 +51,7 @@ async function main() {
   const leaves = (await reference("categories")).items;
   const cats = await rows(sql`SELECT id, name FROM categories ORDER BY name`);
   for (const cat of cats) {
-    const rule = RULES.find(([re]) => re.test(norm(cat.name)));
+    const rule = RULES.find(([re]) => re.test(norm(cat.name).replace(/ı/g, "i")));
     if (!rule) { console.log(`ATLANDI  ${cat.name}: hangi Trendyol kategorisine gideceği belli değil`); continue; }
     const leaf = leaves.find((l: any) => l.id === rule[1]);
     if (!leaf) { console.log(`HATA     ${cat.name}: Trendyol kategorisi ${rule[1]} bulunamadı`); continue; }
