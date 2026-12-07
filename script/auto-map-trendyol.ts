@@ -10,15 +10,16 @@ import type { TyAttribute, TyMapping } from "../shared/trendyol";
 const APPLY = process.argv.includes("--apply");
 const norm = (v: string) => v.trim().toLocaleLowerCase("tr-TR");
 const RULES: Array<[RegExp, number]> = [
-  [/aksesuar/i, 394],
-  [/çorap|corap/i, 3202],
-  [/sıfır kol|atlet/i, 3209],
-  [/t-?shirt|tişört|özel seri/i, 3214],
-  [/eşofman/i, 3188],
-  [/şalvar|pantolon/i, 3191],
-  [/şort/i, 3192],
-  [/sweat|hoodie|kapüşon/i, 3213],
+  [/aksesuar/, 394],
+  [/çorap|corap/, 3202],
+  [/sweat|hoodie|kapüşon/, 3213],
+  [/sıfır kol|atlet/, 3209],
+  [/t-?shirt|tişört|özel seri/, 3214],
+  [/eşofman/, 3188],
+  [/şalvar|pantolon/, 3191],
+  [/şort/, 3192],
 ];
+const SIZE_ALIAS: Record<string, string> = { xxl: "2XL", xxxl: "3XL", xxxxl: "4XL", xxxxxl: "5XL" };
 // Fixed answers for required category fields. Values are matched by name in Trendyol's own list.
 const FIXED: Record<string, string[]> = {
   "cinsiyet": ["Unisex"],
@@ -49,7 +50,7 @@ async function main() {
   const leaves = (await reference("categories")).items;
   const cats = await rows(sql`SELECT id, name FROM categories ORDER BY name`);
   for (const cat of cats) {
-    const rule = RULES.find(([re]) => re.test(cat.name));
+    const rule = RULES.find(([re]) => re.test(norm(cat.name)));
     if (!rule) { console.log(`ATLANDI  ${cat.name}: hangi Trendyol kategorisine gideceği belli değil`); continue; }
     const leaf = leaves.find((l: any) => l.id === rule[1]);
     if (!leaf) { console.log(`HATA     ${cat.name}: Trendyol kategorisi ${rule[1]} bulunamadı`); continue; }
@@ -64,7 +65,7 @@ async function main() {
         mapping.sizeAttributeId = id;
         const list = await values(leaf.id, id);
         for (const s of sizes) {
-          const m = list.find(v => norm(v.name) === norm(s));
+          const m = list.find(v => norm(v.name) === norm(s)) || list.find(v => norm(v.name) === norm(SIZE_ALIAS[norm(s)] || "-"));
           if (m) mapping.sizeValues[s] = { attributeId: id, attributeValueIds: [m.id] };
           else problems.push(`beden "${s}" Trendyol'da yok`);
         }
