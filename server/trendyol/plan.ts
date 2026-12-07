@@ -148,9 +148,9 @@ export async function transferPlan(ids: string[], action: TyAction, verifyImages
       if (!s.brandId || s.vatRate==null) errors.push("Marka ve KDV seçin.");
       if (!title.trim() || title.length>100) errors.push("Başlık 1 ile 100 karakter arasında olmalı.");
       if (!description.trim() || description.length>30000) errors.push("Açıklama 1 ile 30000 karakter arasında olmalı.");
-      if (!p.images.length || p.images.length>8) errors.push("1 ile 8 arasında ürün görseli gerekli.");
+      if (!p.images.length) errors.push("En az 1 ürün görseli gerekli.");
       try {
-        images=imageUrls(p.images,s.publicBaseUrl);
+        images=imageUrls(p.images.slice(0,8),s.publicBaseUrl);
         if (verifyImages) for (const image of images) await checkImage(image.url);
       } catch(e) { errors.push(e instanceof TyError ? e.message : "Görsellerin erişimi doğrulanamadı."); }
     }
