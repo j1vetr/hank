@@ -159,7 +159,6 @@ export async function scanChanges() {
   if (!s.enabled) return 0;
   const dirty=await rows(sql`SELECT d.product_id,d.xmin::text AS version FROM ty_dirty d
     WHERE EXISTS(SELECT 1 FROM ty_listings l WHERE l.product_id=d.product_id AND remote_identity IS NOT NULL)
-    AND (${s.environment!=="production" || !!s.pilotVerifiedAt} OR d.product_id IN (SELECT jsonb_array_elements_text(${json(s.pilotProductIds)}::jsonb)))
     ORDER BY d.last_scanned_at NULLS FIRST,d.changed_at,d.product_id LIMIT 40`);
   let queued=0;
   for (const d of dirty) {

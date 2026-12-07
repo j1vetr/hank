@@ -203,14 +203,6 @@ export function registerTrendyolRoutes(app:Express,requireAdmin:RequestHandler) 
     let queued=0;
     await db.transaction(async tx=>{
       await loadPreview(req.adminId,token,tx);
-      if (plan.environment==="production" && !["withdraw","archive"].includes(plan.action)) {
-        const [state]=await rows(sql`SELECT config FROM ty_settings WHERE id=1 FOR UPDATE`,tx);
-        if (!state.config.pilotVerifiedAt) {
-          const ids=[...new Set([...(state.config.pilotProductIds || []),...plan.products.map(p=>p.productId)])];
-          if (ids.length>3) throw new TyError("Önce en fazla 3 ürünlük canlı denemeyi tamamlayın ve Ayarlar bölümünden doğrulayın.");
-          await tx.execute(sql`UPDATE ty_settings SET config=config || ${json({pilotProductIds:ids})}::jsonb WHERE id=1`);
-        }
-      }
       for (const p of plan.products) queued+=await enqueue(p,plan.action,tx);
       if (!queued) throw new TyError("Seçili ürünler için işlem zaten sırada.",409);
       if (plan.action==="withdraw" || plan.action==="archive") {
