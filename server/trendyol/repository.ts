@@ -45,7 +45,7 @@ export async function dashboard(): Promise<TyDashboard> {
   const products: TyProduct[] = catalog.map(p => {
     const ids: string[] = [...new Set([...(p.category_ids || []), p.category_id].filter(Boolean))] as string[];
     const applicable = ms.filter(m => ids.includes(m.localCategoryId));
-    const chosen = p.config.categoryId ? ms.find(m => m.localCategoryId === p.config.categoryId && ids.includes(m.localCategoryId)) : applicable.length === 1 ? applicable[0] : undefined;
+    const chosen = p.config.categoryId ? ms.find(m => m.localCategoryId === p.config.categoryId && ids.includes(m.localCategoryId)) : applicable.length === 1 ? applicable[0] : applicable.find(m => m.localCategoryId === p.category_id);
     const errors: string[] = [];
     if (!chosen) errors.push(applicable.length > 1 ? "Birden fazla kategori eşleştirmesi var. Ürünün kanal kategorisini seçin." : "Kategori eşleştirmesi eksik.");
     if (!p.variants.length) errors.push("Gerçek stok varyantı bulunmuyor.");
