@@ -79,7 +79,8 @@ export function MappingsSection({ dashboard, refresh }: { dashboard: TyDashboard
       }));
       if (request !== attributeRequest.current) return;
       setAttributes(response.items);
-      setReferenceValues(Object.fromEntries(valueRows));
+      const valuesByAttribute = Object.fromEntries(valueRows) as Record<number, ReferenceItem[]>;
+      setReferenceValues(valuesByAttribute);
       setAttributeState("ready");
       setMapping((current) => {
         if (!current || current.categoryId !== categoryId) return current;
@@ -98,6 +99,19 @@ export function MappingsSection({ dashboard, refresh }: { dashboard: TyDashboard
         const colorValues = { ...current.colorValues };
         if (sizeId && !current.sizeAttributeId) sizes.forEach((value) => { sizeValues[value] = { attributeId: sizeId! }; });
         if (colorId && !current.colorAttributeId) colors.forEach((value) => { colorValues[value] = { attributeId: colorId! }; });
+        // Fill values whose name exactly matches a Trendyol value. Nothing is saved until the user confirms.
+        const norm = (value: string) => value.trim().toLocaleLowerCase("tr-TR");
+        const autoFill = (values: string[], entries: Record<string, TyAttribute>, attributeId: number | null) => {
+          if (!attributeId) return;
+          const options = valuesByAttribute[attributeId] || [];
+          values.forEach((value) => {
+            if (entries[value]?.attributeValueIds?.length || entries[value]?.attributeValue) return;
+            const match = options.find((option) => norm(option.name) === norm(value));
+            if (match) entries[value] = { attributeId, attributeValueIds: [match.id] };
+          });
+        };
+        autoFill(sizes, sizeValues, sizeId);
+        autoFill(colors, colorValues, colorId);
         return { ...current, sizeAttributeId: sizeId, colorAttributeId: colorId, sizeValues, colorValues };
       });
     } catch (error) {
@@ -131,6 +145,10 @@ export function MappingsSection({ dashboard, refresh }: { dashboard: TyDashboard
       void loadReferences();
     }
   }, [dashboard.settings.connectionCheckedAt]);
+
+  useEffect(() => {
+    if (!mappingRef.current?.categoryId) setCategorySearch(dashboard.categories.find((item) => item.id === localCategoryId)?.name || "");
+  }, [localCategoryId]);
 
   useEffect(() => () => {
     referenceRequest.current += 1;
