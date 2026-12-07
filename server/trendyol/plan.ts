@@ -145,7 +145,7 @@ export async function transferPlan(ids: string[], action: TyAction, verifyImages
     const inventory=`/inventory/sellers/${s.sellerId}/products/price-and-inventory`;
     if (p.disconnected) errors.push("Ürünün kanal bağlantısı kapalı.");
     if (!p.variants.length) errors.push("Stok varyantı bulunmuyor.");
-    const inventoryItems:any[]=[], createItems:any[]=[], draftItems:any[]=[], deliveryItems:any[]=[], contentItems=new Map<string,any>(), variantItems:any[]=[];
+    const inventoryItems:any[]=[], createItems:any[]=[], draftItems:any[]=[], deliveryItems:any[]=[], contentItems=new Map<string,any>(), variantItems:any[]=[], restoreItems:any[]=[];
     const mapping=data.mappings.find(m=>m.localCategoryId===p.categoryId);
     const title=p.title || p.name, description=p.description || original.description || "";
     let images:{url:string}[]=[];
@@ -166,7 +166,7 @@ export async function transferPlan(ids: string[], action: TyAction, verifyImages
       let q=quantity(v.stock,original.is_active && (v as any).active!==false,s.safetyStock,s.maxStock);
       if (action==="withdraw" || action==="archive") q=0;
       const remote=!!l.remote_identity;
-      if (action==="create" && remote || action!=="create" && !remote) continue;
+      if (action==="create" && remote && l.status!=="archived" || action!=="create" && !remote) continue;
       if (!/^[A-Za-z0-9ĞğÜüŞşİıÖöÇç._-]{1,40}$/.test(v.barcode)) ve.push("Barkod biçimi geçersiz.");
       if ((v.sku || "").length>100 || !v.sku) ve.push("Stok kodu 1 ile 100 karakter arasında olmalı.");
       if (["price","stock","withdraw","archive","content"].includes(action) && !remote) ve.push("Önce mevcut ilanı bağlayın veya yeni ürünü gönderin.");
@@ -180,7 +180,11 @@ export async function transferPlan(ids: string[], action: TyAction, verifyImages
       const entry={productId:p.id,name:p.name,barcode:v.barcode,sku:v.sku,sitePrice:p.basePrice,errors:ve,
         ...(["price","create"].includes(action) ? {salePrice:price}:{}), ...(["stock","create","withdraw","archive"].includes(action) ? {quantity:q}:{})};
       plan.items.push(entry);
-      if (action==="create") {
+      if (action==="create" && remote) {
+        // Listing was archived on Trendyol. Bring it back instead of creating it again.
+        restoreItems.push({barcode:v.barcode,archived:false});
+        inventoryItems.push({barcode:v.barcode,quantity:q,salePrice:price,listPrice:price});
+      } else if (action==="create") {
         if (!["not_sent","missing","rejected"].includes(l.status)) ve.push("Önceki oluşturma işleminin sonucu kontrol edilmeli.");
         if (mapping) {
           try {
@@ -233,6 +237,7 @@ export async function transferPlan(ids: string[], action: TyAction, verifyImages
         } catch(e) { ve.push((e as Error).message); }
       }
     }
+    add(`${prefix}/archive-state`,"PUT",restoreItems);
     add(`/product/sellers/${s.sellerId}/v2/products`,"POST",createItems);
     add(inventory,"POST",inventoryItems);
     add(`${prefix}/content-bulk-update`,"POST",[...contentItems.values()]);

@@ -20,7 +20,9 @@ async function markJob(id:string,status:string,error:string|null=null,nextSecond
   await db.execute(sql`UPDATE ty_jobs SET status=${status},error=${error},next_at=now()+${nextSeconds}*interval '1 second' WHERE id=${id}::uuid`);
 }
 async function applySuccess(job:any,op:Operation,item:any) {
-  if (job.action==="create") {
+  if (op.path.endsWith("archive-state") && item.archived===false) {
+    await db.execute(sql`UPDATE ty_listings SET status='approved',error=NULL,last_success_at=now() WHERE barcode=${item.barcode}`);
+  } else if (job.action==="create" && op.path.endsWith("/v2/products")) {
     await db.execute(sql`UPDATE ty_listings SET remote_identity=${json(item)}::jsonb,status='pending',error=NULL,
       last_stock=${item.quantity},last_price=${Number(item.salePrice).toFixed(2)},last_success_at=now() WHERE barcode=${item.barcode}`);
   } else if (op.path.endsWith("price-and-inventory")) {
@@ -93,9 +95,9 @@ async function reconcile(job:any) {
       content_id=${remote.contentId},error=${remote.errors||null},last_stock=${remote.quantity},
       last_price=${Number(remote.salePrice).toFixed(2)},last_success_at=now() WHERE variant_id=${l.variant_id}`);
       let matched=true;
-      if (job.action==="create") matched=remote.productMainId===item.productMainId && remote.categoryId===item.categoryId && remote.brandId===item.brandId;
+      if (job.action==="create" && op.path.endsWith("/v2/products")) matched=remote.productMainId===item.productMainId && remote.categoryId===item.categoryId && remote.brandId===item.brandId;
       else if (op.path.endsWith("price-and-inventory")) matched=(item.quantity===undefined || remote.quantity===item.quantity) && (item.salePrice===undefined || remote.salePrice===item.salePrice);
-      else if (op.path.endsWith("archive-state")) matched=remote.status==="archived" && remote.quantity===0;
+      else if (op.path.endsWith("archive-state")) matched=item.archived===false ? remote.status!=="archived" : remote.status==="archived" && remote.quantity===0;
       else if (op.path.endsWith("variant-bulk-update")) matched=Object.entries(item).every(([k,v])=>k==="barcode" || remote[k]===v);
       else if (op.path.endsWith("delivery-info-bulk-update")) matched=remote.deliveryDuration===item.deliveryOptions.deliveryDuration;
       else if (op.path.endsWith("unapproved-bulk-update")) matched=remote.title===item.title && remote.description===item.description && remote.stockCode===item.stockCode;
