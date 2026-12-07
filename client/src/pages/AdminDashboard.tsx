@@ -5,6 +5,7 @@ import { useToast } from '@/hooks/use-toast';
 import { getCampaignPresentation } from '@shared/campaignDisplay';
 import OrdersPanel from './AdminOrdersPanel';
 import TrendyolPanel from '@/components/trendyol/TrendyolPanel';
+import { TrendyolBadge, TrendyolBulkSend, trendyolStatusByProduct, useTrendyolDashboard } from '@/components/trendyol/TrendyolProductList';
 import VariantSkuCheckDialog from '@/components/admin/VariantSkuCheckDialog';
 import BulkVariantSkuCheckDialog from '@/components/admin/BulkVariantSkuCheckDialog';
 import { matchesAdminProductSearch } from '@/components/admin/adminProductSearch';
@@ -461,6 +462,9 @@ export default function AdminDashboard() {
     }
   }, [adminUser, userLoading, setLocation]);
 
+  const trendyolDashboard = useTrendyolDashboard();
+  const trendyolStatuses = useMemo(() => trendyolStatusByProduct(trendyolDashboard.data), [trendyolDashboard.data]);
+
   if (userLoading) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
@@ -834,6 +838,7 @@ export default function AdminDashboard() {
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
+                  {selectedProductIds.length > 0 && productListTab === 'active' && <TrendyolBulkSend productIds={selectedProductIds} onDone={() => setSelectedProductIds([])} />}
                   {selectedProductIds.length > 0 && (
                     <button
                       type="button"
@@ -983,6 +988,7 @@ export default function AdminDashboard() {
                               <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
                                 {product.sku && <span className="text-purple-400 font-mono">{product.sku}</span>}
                                 {product.isArchived && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Arşivde</span>}
+                                <TrendyolBadge status={trendyolStatuses.get(product.id)} />
                                 {product.sku && (
                                   <button
                                     type="button"
