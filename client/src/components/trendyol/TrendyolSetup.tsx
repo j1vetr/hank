@@ -335,6 +335,34 @@ export function TrendyolSetup({ dashboard, refresh }: { dashboard: TyDashboard; 
     await operation("baseline", "/baseline", { confirmed: true, openOrdersReviewed: true });
   }
 
+  async function completeSetup() {
+    if (!canOperate || !connectionVerified || !addressesReady) {
+      announce("Önce 1 ile 3. adımları tamamlayıp ekrandaki değişiklikleri kaydedin.", "error");
+      return;
+    }
+    if (!window.confirm("Kurulum şu işlemleri sırayla yapacak: katalog kontrolü, stok sahipliği onayı, mevcut stoğu başlangıç noktası yapma, entegrasyonu açma ve sipariş takibini başlatma. Bu işlem ürün göndermez. Devam edilsin mi?")) return;
+    setBusy("complete");
+    setMessage("");
+    let stage = "Katalog kontrolü";
+    try {
+      if (!settings.catalogCheckedAt) await tyRequest("/catalog", { method: "POST" });
+      stage = "Stok sahipliği onayı";
+      if (!settings.stockOwnershipConfirmed) await tyRequest("/settings", { method: "PUT", body: jsonBody({ stockOwnershipConfirmed: true }) });
+      stage = "Stok başlangıcı";
+      if (!settings.baselineAt) await tyRequest("/baseline", { method: "POST", body: jsonBody({ confirmed: true, openOrdersReviewed: true }) });
+      stage = "Entegrasyonu açma";
+      if (!settings.enabled) await tyRequest("/settings", { method: "PUT", body: jsonBody({ enabled: true }) });
+      stage = "Sipariş takibi";
+      await tyRequest("/sync", { method: "POST" });
+      announce("Kurulum tamamlandı. Ürünler sekmesinden aktarıma başlayabilirsiniz.", "success");
+    } catch (error) {
+      announce(`${stage} adımında durdu: ${error instanceof Error ? error.message : "İşlem tamamlanamadı."}`, "error");
+    } finally {
+      setBusy("");
+      refresh();
+    }
+  }
+
   const setupStep = useMemo(() => {
     if (!settings.credentialsPresent || !settings.sellerId) return 1;
     if (!connectionVerified) return 2;
@@ -476,6 +504,13 @@ export function TrendyolSetup({ dashboard, refresh }: { dashboard: TyDashboard; 
               <StatusTile label="Kategori eşleştirme" detail={`${dashboard.mappings.length} kategori eşleştirildi`} done={dashboard.mappings.length > 0} />
               <StatusTile label="Fiyat önizlemesi" detail={pricePreviewDone ? "Kural önizlendi" : `${dashboard.rules.length} kural, önizleme gerekli`} done={pricePreviewDone} />
               <StatusTile label="Fiziksel stok başlangıcı" detail={dateText(settings.baselineAt)} done={!!settings.baselineAt} />
+              <StatusTile label="Stok sahipliği onayı" detail={settings.stockOwnershipConfirmed ? "Onaylandı" : "Onay bekliyor"} done={settings.stockOwnershipConfirmed} />
+              <StatusTile label="Entegrasyon" detail={settings.enabled ? "Açık" : "Kapalı"} done={settings.enabled} />
+              <StatusTile label="Sipariş takibi" detail={dateText(settings.lastOrderSyncAt)} done={!!settings.lastOrderSyncAt && Date.now() - Date.parse(settings.lastOrderSyncAt) < 5 * 60000} />
+            </div>
+            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-zinc-700 bg-zinc-900/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0"><p className="text-xs font-semibold text-white">Kurulumu tek tuşla tamamla</p><p className="mt-1 text-[11px] leading-5 text-zinc-400">Eksik adımları sırayla yapar: katalog kontrolü, stok sahipliği, stok başlangıcı, entegrasyonu açma, sipariş takibi. Ürün göndermez.</p></div>
+              <Button variant="primary" onClick={() => void completeSetup()} disabled={!canOperate || !connectionVerified || !addressesReady}><CheckCircle2 size={14} />{busy === "complete" ? "Kuruluyor" : "Kurulumu tamamla"}</Button>
             </div>
             {settings.lastError && <div className="mt-3"><Notice tone="error">Son sunucu hatası: {settings.lastError}</Notice></div>}
             <div className="mt-4 flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 sm:flex-row sm:items-center sm:justify-between">
