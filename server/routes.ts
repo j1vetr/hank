@@ -1351,7 +1351,20 @@ export async function registerRoutes(
       const sizes = product.availableSizes || [];
       const colors = product.availableColors || [];
       const baseSku = product.sku || '';
-      const existingVariants = await storage.getProductVariants(product.id);
+      let existingVariants = await storage.getProductVariants(product.id);
+
+      // A color added to a product that only had colorless variants must not duplicate them.
+      // Reuse each colorless variant for the single new color so its stock, code and order history stay intact.
+      if (sizes.length > 0 && colors.length === 1) {
+        const onlyColor = (colors as Array<{name: string, hex: string}>)[0];
+        for (const variant of existingVariants) {
+          if (!variant.color && variant.size && sizes.includes(variant.size) &&
+              !existingVariants.some(v => v.id !== variant.id && v.size === variant.size && v.color === onlyColor.name)) {
+            await storage.updateProductVariant(variant.id, { color: onlyColor.name, colorHex: onlyColor.hex });
+          }
+        }
+        existingVariants = await storage.getProductVariants(product.id);
+      }
       
       if (sizes.length > 0) {
         if (colors.length > 0) {
